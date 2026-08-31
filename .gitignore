@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+dist/
+build/
+*.zip
+*.tar
+*.tar.gz
+service-account*.json
+credentials*.json
+*secret*.json

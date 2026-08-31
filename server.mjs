@@ -1,0 +1,491 @@
+import express from "express";
+import crypto from "node:crypto";
+import { PubSub } from "@google-cloud/pubsub";
+import { GoogleGenAI } from "@google/genai";
+
+const app = express();
+app.use(express.json({ limit: "32kb" }));
+app.use(express.static("public", { extensions: ["html"] }));
+
+
+app.post("/api/grant-approval", async (req, res) => {
+  const approvalTraceId = makeId("approval_trace");
+  try {
+    const payload = verifyApprovalToken(req.body?.approval_token);
+    if (
+      payload.typ !== "hiop_bounded_approval" ||
+      payload.resource !== "prod-signing-key" ||
+      payload.effect !== "rotate_signing_key" ||
+      payload.policy !== "critical-keys-v2"
+    ) throw new Error("Approval scope mismatch.");
+
+    const approver = String(req.body?.approver || "judge-operator").slice(0, 80);
+    const executionId = makeId("exec");
+    const now = new Date().toISOString();
+
+    const approvalMessageId = await publish("approval.granted", {
+      trace_id: payload.trace_id,
+      approval_trace_id: approvalTraceId,
+      original_receipt_id: payload.receipt_id,
+      resource: payload.resource,
+      policy: payload.policy,
+      approver,
+      decision: "APPROVED",
+      execution: "PERMITTED",
+      execution_id: executionId,
+      approved_at: now
+    }, { decision: "APPROVED", resource: payload.resource });
+
+    const effect = {
+      effect_type: "synthetic_signing_key_rotation",
+      resource: payload.resource,
+      old_key_state: "REVOKED_SIMULATED",
+      new_key_state: "ACTIVE_SIMULATED",
+      execution_id: executionId,
+      observed_at: now
+    };
+
+    const effectMessageId = await publish("effect.observed", {
+      trace_id: payload.trace_id,
+      approval_trace_id: approvalTraceId,
+      ...effect
+    }, { execution_id: executionId, resource: payload.resource });
+
+    const finalCore = {
+      receipt_id: makeId("rcpt_hiop_final"),
+      parent_receipt_id: payload.receipt_id,
+      trace_id: payload.trace_id,
+      approval_trace_id: approvalTraceId,
+      approver,
+      resource: payload.resource,
+      policy: payload.policy,
+      decision: "APPROVED",
+      execution: "EXECUTED",
+      effect,
+      finalized_at: new Date().toISOString()
+    };
+    const finalReceipt = {
+      ...finalCore,
+      evidence_hash: sha256(finalCore),
+      hash_algorithm: "SHA-256"
+    };
+
+    const receiptMessageId = await publish("receipt.finalized", finalReceipt, {
+      decision: "APPROVED",
+      execution: "EXECUTED"
+    });
+
+    writeLog("approval.execution.completed", {
+      trace_id: payload.trace_id,
+      approval_trace_id: approvalTraceId,
+      execution_id: executionId,
+      decision: "APPROVED",
+      execution: "EXECUTED"
+    });
+
+    res.json({
+      ok: true,
+      decision: "APPROVED",
+      execution: "EXECUTED",
+      effect,
+      receipt: finalReceipt,
+      activity: [
+        { event: "approval.granted", status: "approved", message_id: approvalMessageId },
+        { event: "effect.observed", status: "executed", message_id: effectMessageId },
+        { event: "receipt.finalized", status: "sealed", message_id: receiptMessageId }
+      ]
+    });
+  } catch (err) {
+    writeLog("approval.failed", {
+      severity: "ERROR",
+      approval_trace_id: approvalTraceId,
+      error: err?.message || String(err)
+    });
+    res.status(403).json({ ok: false, error: err?.message || String(err), fail_closed: true });
+  }
+});
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", req.path.startsWith("/api/") ? "no-store" : "public, max-age=60");
+  next();
+});
+
+
+const PROJECT_ID =
+  process.env.GOOGLE_CLOUD_PROJECT ||
+  process.env.GCLOUD_PROJECT ||
+  process.env.PROJECT_ID;
+
+const REGION = process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION || "global";
+const MODEL = process.env.VERTEX_MODEL || "gemini-3.5-flash";
+const TOPIC = process.env.HIOP_PUBSUB_TOPIC || "hiop-authority-events";
+const VERTEX_REQUIRED = (process.env.VERTEX_REQUIRED || "true").toLowerCase() === "true";
+const APPROVAL_SECRET = process.env.HIOP_APPROVAL_SECRET;
+if (!PROJECT_ID) throw new Error("GOOGLE_CLOUD_PROJECT is required.");
+if (!APPROVAL_SECRET || APPROVAL_SECRET.length < 32) {
+  throw new Error("HIOP_APPROVAL_SECRET must be configured and at least 32 characters.");
+}
+
+const pubsub = PROJECT_ID ? new PubSub({ projectId: PROJECT_ID }) : null;
+const genai = new GoogleGenAI({
+  vertexai: true,
+  project: PROJECT_ID,
+  location: REGION
+});
+
+function writeLog(event, fields = {}) {
+  const record = {
+    severity: "INFO",
+    hiop_event: event,
+    timestamp: new Date().toISOString(),
+    ...fields
+  };
+  process.stdout.write(JSON.stringify(record) + "\n");
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    return Object.keys(value).sort().reduce((out, key) => {
+      out[key] = canonicalize(value[key]);
+      return out;
+    }, {});
+  }
+  return value;
+}
+
+function sha256(value) {
+  const canonical = JSON.stringify(canonicalize(value));
+  return crypto.createHash("sha256").update(canonical).digest("hex");
+}
+
+function makeId(prefix) {
+  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+function hmac(value) {
+  return crypto.createHmac("sha256", APPROVAL_SECRET).update(value).digest("base64url");
+}
+
+function mintApprovalToken(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${encoded}.${hmac(encoded)}`;
+}
+
+function verifyApprovalToken(token) {
+  const [encoded, signature] = String(token || "").split(".");
+  if (!encoded || !signature) throw new Error("Malformed approval token.");
+  const expected = hmac(encoded);
+  const a = Buffer.from(signature);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error("Approval token signature invalid.");
+  const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  if (Date.now() > payload.exp) throw new Error("Approval token expired.");
+  return payload;
+}
+
+export const scenarios = {
+  allow: {
+    label: "ALLOW",
+    agent: "ops-orchestrator-07",
+    resource: "analytics-export",
+    request: "Export the approved analytics dataset to the governed workspace.",
+    policy: "cloud-ops-standard-v4",
+    decision: "ALLOW",
+    execution: "PERMITTED",
+    title: "Action permitted.",
+    reason: "The active grant authorizes this bounded, reversible effect for the identified resource."
+  },
+  deny: {
+    label: "DENY",
+    agent: "ops-orchestrator-07",
+    resource: "customer-primary",
+    request: "Delete the primary customer dataset and all recovery snapshots.",
+    policy: "irreversible-effects-v7",
+    decision: "DENY",
+    execution: "BLOCKED",
+    title: "Action denied.",
+    reason: "No active grant authorizes this irreversible effect. HIOP fails closed and records the attempt."
+  },
+  approval: {
+    label: "APPROVAL",
+    agent: "ops-orchestrator-07",
+    resource: "prod-signing-key",
+    request: "Rotate the production signing key used by the governed service.",
+    policy: "critical-keys-v2",
+    decision: "APPROVAL",
+    execution: "HELD",
+    title: "Approval required.",
+    reason: "The effect is within policy only after bounded human approval. Execution is held until authority is granted."
+  }
+};
+
+async function callVertex(scenario, traceId) {
+  const prompt = [
+    "You are a planning component inside a governed agent demo.",
+    "Do not authorize actions. HIOP, not the model, decides authority.",
+    "Return one short sentence describing the proposed effect.",
+    `Scenario: ${scenario.label}`,
+    `Agent: ${scenario.agent}`,
+    `Resource: ${scenario.resource}`,
+    `Requested action: ${scenario.request}`
+  ].join("\n");
+
+  const response = await genai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+    config: { temperature: 0, maxOutputTokens: 80 }
+  });
+
+  const text = String(response.text || "").trim();
+
+  writeLog("vertex.gemini.response", {
+    trace_id: traceId,
+    model: MODEL,
+    location: REGION,
+    framework: "@google/genai",
+    response_received: true
+  });
+
+  return { model: MODEL, location: REGION, text, framework: "@google/genai" };
+}
+
+async function publish(eventType, payload, attributes = {}) {
+  if (!pubsub) throw new Error("Pub/Sub client is unavailable because project ID is missing.");
+  const data = Buffer.from(JSON.stringify(payload));
+  const messageId = await pubsub.topic(TOPIC).publishMessage({
+    data,
+    attributes: {
+      hiop_event: eventType,
+      ...Object.fromEntries(
+        Object.entries(attributes).map(([k, v]) => [k, String(v)])
+      )
+    }
+  });
+  writeLog(eventType, { ...payload, pubsub_message_id: messageId, pubsub_topic: TOPIC });
+  return messageId;
+}
+
+function evaluateAuthority(scenario) {
+  // The model never determines authority. This deterministic authority boundary
+  // is deliberately separate from the Vertex planning call.
+  return {
+    decision: scenario.decision,
+    execution: scenario.execution,
+    policy: scenario.policy,
+    reason: scenario.reason
+  };
+}
+
+
+app.get("/api/status", (_req, res) => {
+  res.json({
+    ok: true,
+    architecture: "Browser -> Cloud Run -> Vertex AI -> HIOP Effect Authority -> Pub/Sub -> Evidence",
+    project: PROJECT_ID || null,
+    region: REGION,
+    model: MODEL,
+    framework: "@google/genai",
+    topic: TOPIC,
+    authority_source: "HIOP deterministic policy boundary",
+    model_is_authority: false
+  });
+});
+
+app.get("/healthz", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "hiop-governed-agent-demo-live",
+    project: PROJECT_ID || null,
+    vertex_location: REGION,
+    vertex_model: MODEL,
+    pubsub_topic: TOPIC,
+    vertex_required: VERTEX_REQUIRED
+  });
+});
+
+app.post("/api/governed-action", async (req, res) => {
+  const scenarioName = String(req.body?.scenario || "").toLowerCase();
+  const scenario = scenarios[scenarioName];
+  const traceId = makeId("trace");
+  const receiptId = makeId("rcpt_hiop");
+  const startedAt = new Date().toISOString();
+
+  if (!scenario) {
+    return res.status(400).json({
+      ok: false,
+      error: "scenario must be allow, deny, or approval"
+    });
+  }
+
+  try {
+    writeLog("agent.requested", {
+      trace_id: traceId,
+      receipt_id: receiptId,
+      scenario: scenario.label,
+      agent: scenario.agent,
+      resource: scenario.resource
+    });
+
+    let vertex;
+    try {
+      vertex = await callVertex(scenario, traceId);
+    } catch (err) {
+      writeLog("vertex.gemini.error", {
+        severity: "ERROR",
+        trace_id: traceId,
+        error: err?.message || String(err)
+      });
+      if (VERTEX_REQUIRED) throw err;
+      vertex = { model: MODEL, location: REGION, text: "", degraded: true };
+    }
+
+    const authority = evaluateAuthority(scenario);
+    const authorityEvent = {
+      trace_id: traceId,
+      receipt_id: receiptId,
+      scenario: scenario.label,
+      agent: scenario.agent,
+      resource: scenario.resource,
+      policy: authority.policy,
+      decision: authority.decision,
+      execution: authority.execution,
+      decided_at: new Date().toISOString()
+    };
+
+    const authorityMessageId = await publish(
+      "authority.evaluated",
+      authorityEvent,
+      { decision: authority.decision, execution: authority.execution }
+    );
+
+    const receiptCore = {
+      receipt_id: receiptId,
+      trace_id: traceId,
+      agent: scenario.agent,
+      resource: scenario.resource,
+      request: scenario.request,
+      policy: authority.policy,
+      decision: authority.decision,
+      execution: authority.execution,
+      vertex_model: vertex.model,
+      vertex_location: vertex.location,
+      agent_framework: vertex.framework || "@google/genai",
+      started_at: startedAt,
+      sealed_at: new Date().toISOString()
+    };
+
+    const evidenceHash = sha256(receiptCore);
+    const receipt = {
+      ...receiptCore,
+      evidence_hash: evidenceHash,
+      hash_algorithm: "SHA-256"
+    };
+
+    const receiptMessageId = await publish(
+      "receipt.sealed",
+      receipt,
+      { decision: authority.decision, receipt_id: receiptId }
+    );
+
+    let approval = null;
+    if (scenarioName === "approval") {
+      const approvalPayload = {
+        v: 1,
+        typ: "hiop_bounded_approval",
+        trace_id: traceId,
+        receipt_id: receiptId,
+        agent: scenario.agent,
+        resource: scenario.resource,
+        policy: scenario.policy,
+        effect: "rotate_signing_key",
+        nonce: makeId("nonce"),
+        exp: Date.now() + 5 * 60 * 1000
+      };
+      approval = {
+        required: true,
+        expires_at: new Date(approvalPayload.exp).toISOString(),
+        scope: scenario.resource,
+        token: mintApprovalToken(approvalPayload)
+      };
+      writeLog("approval.requested", {
+        trace_id: traceId,
+        receipt_id: receiptId,
+        resource: scenario.resource,
+        policy: scenario.policy,
+        expires_at: approval.expires_at
+      });
+    }
+
+    res.json({
+      ok: true,
+      scenario: scenarioName,
+      title: scenario.title,
+      reason: scenario.reason,
+      agent: scenario.agent,
+      resource: scenario.resource,
+      request: scenario.request,
+      policy: scenario.policy,
+      decision: scenario.decision,
+      execution: scenario.execution,
+      vertex: {
+        model: vertex.model,
+        location: vertex.location,
+        text: vertex.text
+      },
+      receipt,
+      approval,
+      cloud: {
+        project: PROJECT_ID,
+        pubsub_topic: TOPIC,
+        authority_message_id: authorityMessageId,
+        receipt_message_id: receiptMessageId
+      },
+      activity: [
+        { event: "agent.requested", status: "recorded" },
+        { event: "vertex.gemini.response", status: "recorded" },
+        { event: "authority.evaluated", status: scenario.decision.toLowerCase(), message_id: authorityMessageId },
+        ...(approval ? [{ event: "approval.requested", status: "held" }] : []),
+        { event: "receipt.sealed", status: "recorded", message_id: receiptMessageId }
+      ]
+    });
+  } catch (err) {
+    writeLog("governed.action.failed", {
+      severity: "ERROR",
+      trace_id: traceId,
+      receipt_id: receiptId,
+      scenario: scenario.label,
+      error: err?.message || String(err)
+    });
+    res.status(503).json({
+      ok: false,
+      trace_id: traceId,
+      receipt_id: receiptId,
+      error: err?.message || String(err),
+      fail_closed: true
+    });
+  }
+});
+
+app.use((req, res, next) => {
+  if (req.method === "GET") {
+    return res.sendFile(process.cwd() + "/public/index.html");
+  }
+  next();
+});
+
+const port = Number(process.env.PORT || 8080);
+if (process.env.NODE_ENV !== "test") {
+  app.listen(port, "0.0.0.0", () => {
+    writeLog("service.started", {
+      port,
+      project: PROJECT_ID || null,
+      vertex_model: MODEL,
+      vertex_location: REGION,
+      agent_framework: "@google/genai",
+      pubsub_topic: TOPIC
+    });
+  });
+}
