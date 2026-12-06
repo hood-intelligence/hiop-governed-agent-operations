@@ -152,3 +152,24 @@ test("fresh permit rejects missing identity, nonce, and invalid expiry types", (
   assert.equal(evaluateFreshPermit(scenario, { ...base, nonce: "" }).execution, "HELD");
   assert.equal(evaluateFreshPermit(scenario, { ...base, expires_at: "tomorrow" }).execution, "HELD");
 });
+
+
+test("fresh permit refuses an approval fact without verified operator identity", () => {
+  const scenario = {
+    decision: "APPROVAL",
+    execution: "HELD",
+    policy: "critical-keys-v2",
+    resource: "prod-signing-key"
+  };
+  const fact = {
+    human_approved: true,
+    resource: "prod-signing-key",
+    policy: "critical-keys-v2",
+    effect: "rotate_signing_key",
+    approval_trace_id: "approval_trace_test",
+    nonce: "nonce_test_123456",
+    expires_at: Date.now() + 60_000
+  };
+  assert.equal(evaluateFreshPermit(scenario, fact).decision, "APPROVAL");
+  assert.equal(evaluateFreshPermit(scenario, fact).execution, "HELD");
+});
