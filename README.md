@@ -78,9 +78,10 @@ a Firestore emulator or isolated cloud integration test with multiple service
 instances is still required before production use. No cloud database has been
 provisioned and no service has been deployed by this change.
 
-The current operator authentication remains a shared bearer secret. The approver
-label is not a verified human identity. Bind the control endpoints and approval
-fact to a verified identity provider before production operation.
+Operator authentication uses Google ID tokens verified against the configured
+OAuth audience and exact email allowlist. The approval record stores the verified
+operator identity. The legacy shared secret is accepted only by the CI test fixture
+when `NODE_ENV=test`; it is not a production authentication path.
 
 
 ## Verified operator identity
