@@ -68,9 +68,13 @@ To enable the shared adapter in a separately provisioned environment:
 
 - Set `HIOP_CONTROL_FIRESTORE_ENABLED=true`.
 - Set `GOOGLE_CLOUD_PROJECT` and, when applicable, `HIOP_CONTROL_FIRESTORE_DATABASE`.
-- Grant the Cloud Run service identity only the Firestore permissions required for
-  the dedicated control collection.
-- Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed. The Terraform template creates a dedicated database with delete protection, scopes the runtime role to that database using an IAM condition, and enables TTL cleanup for approval nonce records.
+- Pass the existing Cloud Run runtime service-account email in
+  `runtime_service_account_email`; the Terraform template adds only a database-scoped
+  Firestore role and does not replace the service identity or remove its existing
+  Vertex AI/Pub/Sub permissions.
+- Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed.
+- Copy `infra/firestore-control/terraform.tfvars.example` and fill in the existing project
+  and Cloud Run runtime service account before reviewing a Terraform plan. The Terraform template creates a dedicated database with delete protection, scopes the runtime role to that database using an IAM condition, and enables TTL cleanup for approval nonce records.
 
 The adapter is disabled by default. When disabled, approval dispatch and the
 distributed emergency-stop operation fail closed. CI runs the shared adapter against the Firestore emulator, including two independent
