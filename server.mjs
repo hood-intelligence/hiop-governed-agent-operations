@@ -61,7 +61,7 @@ app.get("/api/control/status", async (req, res) => {
   if (!(await requireControlAccess(req, res))) return;
   try {
     const status = sharedControlStoreConfigured() ? await readSharedStopState() : getEmergencyStopStatus();
-    res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), ...status });
+    res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), dispatch_enabled: sharedControlStoreConfigured() && !status.active, ...status });
   } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
 });
 
