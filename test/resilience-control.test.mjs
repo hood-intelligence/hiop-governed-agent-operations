@@ -88,6 +88,8 @@ test("crypto inventory separates PQC, classical public-key, symmetric and unknow
   assert.throws(() => assessCryptoInventory([{ asset_id: "dup", algorithm: "AES-256" }, { asset_id: "dup", algorithm: "RSA-3072" }]), /duplicates asset_id/);
   const tlsReport = assessCryptoInventory([{ asset_id: "tls-a", algorithm: "TLS-AES-128-GCM-SHA256" }]);
   assert.equal(tlsReport.symmetric_or_hash_count, 1);
+  const tls13Report = assessCryptoInventory([{ asset_id: "tls13-a", algorithm: "TLS_AES_128_GCM_SHA256" }]);
+  assert.equal(tls13Report.symmetric_or_hash_count, 1);
 });
 
 test("control secret comparison rejects absent or unequal values", () => {
