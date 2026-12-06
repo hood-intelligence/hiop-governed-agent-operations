@@ -84,8 +84,8 @@ export function evaluateFreshPermit(scenario, approvalFact, now = Date.now()) {
 }
 
 const PQC_STANDARD = /^(ML-KEM-(512|768|1024)|ML-DSA-(44|65|87)|SLH-DSA)(-|$)/i;
-const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|ECDHE|DH)(-|$)|^TLS-.*(RSA|ECDH|ECDHE|ECDSA)/i;
-const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|_|$)|^TLS-(AES|CHACHA20)(-|_|$)/i;
+const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|ECDHE|DH)(-|$)|^TLS[-_].*(RSA|ECDH|ECDHE|ECDSA)/i;
+const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|_|$)|^TLS[-_](AES|CHACHA20)(-|_|$)/i;
 
 export function assessCryptoInventory(entries) {
   if (!Array.isArray(entries) || entries.length > 500) {
