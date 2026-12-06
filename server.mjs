@@ -51,7 +51,7 @@ app.get("/api/control/status", async (req, res) => {
 });
 
 app.post("/api/control/emergency-stop", async (req, res) => {
-  if (!requireControlAccess(req, res)) return;
+  if (!(await requireControlAccess(req, res))) return;
   try {
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured; distributed stop is disabled.");
     const status = await engageSharedEmergencyStop({
@@ -64,7 +64,7 @@ app.post("/api/control/emergency-stop", async (req, res) => {
 });
 
 app.post("/api/control/emergency-stop/clear", async (req, res) => {
-  if (!requireControlAccess(req, res)) return;
+  if (!(await requireControlAccess(req, res))) return;
   try {
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured.");
     const status = await clearSharedEmergencyStop({ actor: req.operatorIdentity.email });
@@ -73,8 +73,8 @@ app.post("/api/control/emergency-stop/clear", async (req, res) => {
   } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
 });
 
-app.post("/api/crypto/assess", (req, res) => {
-  if (!requireControlAccess(req, res)) return;
+app.post("/api/crypto/assess", async (req, res) => {
+  if (!(await requireControlAccess(req, res))) return;
   try {
     const report = assessCryptoInventory(req.body?.inventory);
     writeLog("crypto.inventory.assessed", {
