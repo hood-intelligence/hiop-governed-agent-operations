@@ -105,6 +105,15 @@ email, subject, and issuer; the user-supplied approver label is no longer truste
 The shared bearer secret is retained only as a CI test fixture when
 `NODE_ENV=test`; it is not a production authentication path.
 
+API hardening and traceability:
+- Every API and health response is marked `Cache-Control: no-store` and receives a server-generated `X-Request-Id`.
+- JSON request bodies are capped at 32 KB; malformed and oversized bodies return bounded, fail-closed JSON errors.
+- Approval tokens are size-limited, signature-checked, bound to a trace and parent receipt, and restricted to a five-minute issuance window.
+- A fresh permit requires the approval fact to carry the verified Google operator email, subject, issuer, and explicit verified-identity source.
+- Cryptographic inventory metadata accepts bounded string identifiers only, rejects case-insensitive duplicate asset IDs, and caps batches at 500 records.
+- The authenticated control-status response includes a process-specific runtime instance ID and Cloud Run service/revision fields for staging multi-instance verification.
+- Emergency-stop drain failures preserve the visible latched state and return the stop generation when the shared store can still be read.
+
 The Google OAuth client must be configured for the deployed origin and the
 allowlisted operator account(s). Until audience and allowlist configuration are
 present, control actions fail closed.
