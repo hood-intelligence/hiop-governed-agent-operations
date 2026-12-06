@@ -64,3 +64,29 @@ interoperability, and migration validation remain required.
 
 No production systems, real signing keys, customer data, or destructive effectors
 are connected by this change.
+
+
+## Shared Firestore control plane
+
+The distributed control-plane adapter is implemented in `firestore-control.mjs`.
+It uses Firestore transactions for global stop-state reads/writes, approval nonce
+consumption, and dispatch-lease acquisition. A stop prevents new leases and waits
+up to 20 seconds for current leases to drain before reporting a drained stop.
+
+To enable the shared adapter in a separately provisioned environment:
+
+- Set `HIOP_CONTROL_FIRESTORE_ENABLED=true`.
+- Set `GOOGLE_CLOUD_PROJECT` and, when applicable, `HIOP_CONTROL_FIRESTORE_DATABASE`.
+- Grant the Cloud Run service identity only the Firestore permissions required for
+  the dedicated control collection.
+- Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed.
+
+The adapter is disabled by default. When disabled, approval dispatch and the
+distributed emergency-stop operation fail closed. CI runs with Firestore disabled;
+a Firestore emulator or isolated cloud integration test with multiple service
+instances is still required before production use. No cloud database has been
+provisioned and no service has been deployed by this change.
+
+The current operator authentication remains a shared bearer secret. The approver
+label is not a verified human identity. Bind the control endpoints and approval
+fact to a verified identity provider before production operation.
