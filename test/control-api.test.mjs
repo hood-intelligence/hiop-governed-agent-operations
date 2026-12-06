@@ -17,6 +17,9 @@ test("control endpoints require authentication and expose stop and crypto assess
   const unauthenticated = await fetch(`${baseUrl}/api/control/status`);
   assert.equal(unauthenticated.status, 401);
 
+  const unauthedApproval = await fetch(`${baseUrl}/api/grant-approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approval_token: "invalid" }) });
+  assert.equal(unauthedApproval.status, 401);
+
   const headers = {
     "content-type": "application/json",
     authorization: `Bearer ${controlSecret}`
@@ -26,6 +29,7 @@ test("control endpoints require authentication and expose stop and crypto assess
   const status = await before.json();
   assert.equal(status.active, false);
   assert.equal(status.shared_store_configured, false);
+  assert.equal(status.dispatch_enabled, false);
 
   const stop = await fetch(`${baseUrl}/api/control/emergency-stop`, {
     method: "POST",
