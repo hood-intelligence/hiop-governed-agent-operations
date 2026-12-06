@@ -129,6 +129,7 @@ $("run").addEventListener("click", async () => {
       pendingApprovalToken = data.approval.token;
       $("approval-scope").textContent = data.approval.scope;
       $("approval-expiry").textContent = data.approval.expires_at;
+      $("approver-label").value = "";
       $("approval-box").classList.remove("hidden");
       $("workflow-state").textContent = "HELD";
       $("step-effect").className = "flow-step active";
@@ -166,18 +167,19 @@ $("grant-approval").addEventListener("click", async () => {
     const response = await fetch("/api/grant-approval", {
       method: "POST",
       headers: {"content-type":"application/json"},
-      body: JSON.stringify({approval_token: pendingApprovalToken, approver: "judge-operator"})
+      body: JSON.stringify({approval_token: pendingApprovalToken, approver: $("approver-label").value.trim()})
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "Approval failed.");
 
     $("approval-box").classList.add("hidden");
-    $("decision-title").textContent = "Approved and executed.";
-    $("decision-badge").className = "decision-badge ALLOW";
-    $("decision-badge").textContent = "APPROVED";
-    $("decision-reason").textContent = "Bounded human authority approved only the named synthetic signing-key rotation. The effect executed and the final receipt was sealed.";
-    $("decision").textContent = "APPROVED";
+    $("decision-title").textContent = "Fresh permit issued and synthetic effect executed.";
+    $("decision-badge").className = "decision-badge PERMIT";
+    $("decision-badge").textContent = "PERMIT";
+    $("decision-reason").textContent = "The human approval fact re-entered the authority evaluator. A fresh, scoped PERMIT was issued with authority_delta=0 before the synthetic effect."; 
+    $("decision").textContent = "PERMIT";
     $("execution").textContent = "EXECUTED";
+    $("policy").textContent = data.receipt.policy;
     $("receipt-id").textContent = data.receipt.receipt_id;
     $("receipt-decision").textContent = data.receipt.decision;
     $("receipt-execution").textContent = data.receipt.execution;
@@ -203,4 +205,56 @@ $("grant-approval").addEventListener("click", async () => {
   }
 });
 
+let controlSecret = "";
+function controlHeaders() {
+  controlSecret = $("control-secret").value;
+  return { "content-type": "application/json", "authorization": `Bearer ${controlSecret}` };
+}
+$("check-control").addEventListener("click", async () => {
+  const status = $("control-state");
+  try {
+    const response = await fetch("/api/control/status", { headers: controlHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Control status unavailable.");
+    status.textContent = data.active ? "STOP ENGAGED" : "DISPATCH ENABLED";
+    status.className = `service-chip ${data.active ? "error" : "live"}`;
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    status.textContent = "CONTROL ERROR";
+    status.className = "service-chip error";
+    $("control-result").textContent = error.message || String(error);
+  }
+});
+$("engage-stop").addEventListener("click", async () => {
+  if (!confirm("Engage the emergency stop for this service instance? New governed dispatches on this instance will be blocked.")) return;
+  try {
+    const response = await fetch("/api/control/emergency-stop", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ reason: "Operator initiated emergency stop", actor: "operator-supplied" })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Emergency stop failed.");
+    $("control-state").textContent = "STOP ENGAGED";
+    $("control-state").className = "service-chip error";
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    $("control-result").textContent = error.message || String(error);
+  }
+});
+$("assess-crypto").addEventListener("click", async () => {
+  try {
+    const inventory = JSON.parse($("crypto-inventory").value);
+    const response = await fetch("/api/crypto/assess", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ inventory })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Crypto inventory assessment failed.");
+    $("crypto-result").textContent = JSON.stringify(data.report, null, 2);
+  } catch (error) {
+    $("crypto-result").textContent = error.message || String(error);
+  }
+});
 setScenario("allow");
