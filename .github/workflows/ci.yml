@@ -27,6 +27,8 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: npm install
+      - name: Audit runtime dependency vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
       - name: Check server syntax
         run: node --check server.mjs
       - name: Check browser script syntax
