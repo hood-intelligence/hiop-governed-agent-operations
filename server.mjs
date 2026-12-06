@@ -5,10 +5,6 @@ import { PubSub } from "@google-cloud/pubsub";
 import { GoogleGenAI } from "@google/genai";
 import {
   assessCryptoInventory,
-  assertDispatchAllowed,
-  consumeApprovalNonce,
-  constantTimeSecretMatch,
-  engageEmergencyStop,
   evaluateFreshPermit,
   getEmergencyStopStatus
 } from "./resilience-control.mjs";
