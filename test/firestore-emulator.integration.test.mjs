@@ -7,7 +7,7 @@ import { createFirestoreControlPlane } from "../firestore-control.mjs";
 test("two independent Firestore clients share stop, drain, and nonce state", async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Firestore emulator must be running");
   const projectId = process.env.GOOGLE_CLOUD_PROJECT || "hiop-ci-test";
-  const databaseId = process.env.HIOP_CONTROL_FIRESTORE_DATABASE || "hiop-control";
+  const databaseId = process.env.HIOP_CONTROL_FIRESTORE_DATABASE || "(default)";
   const collection = `hiop_multi_instance_${crypto.randomUUID().replaceAll("-", "")}`;
   const clientA = new Firestore({ projectId, databaseId });
   const clientB = new Firestore({ projectId, databaseId });
