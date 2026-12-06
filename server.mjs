@@ -15,6 +15,7 @@ import {
 import {
   acquireDispatchLease,
   assertSharedDispatchAllowed,
+  assertDispatchLeaseValid,
   clearSharedEmergencyStop,
   consumeSharedApprovalNonce,
   engageSharedEmergencyStop,
@@ -149,6 +150,7 @@ app.post("/api/grant-approval", async (req, res) => {
     }, { decision: "PERMIT", resource: payload.resource });
 
     approvalDispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
+    await assertDispatchLeaseValid(approvalDispatchLease);
     const executionId = makeId("exec");
     const effect = {
       effect_type: "synthetic_signing_key_rotation",
