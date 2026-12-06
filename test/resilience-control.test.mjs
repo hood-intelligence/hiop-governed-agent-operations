@@ -97,3 +97,46 @@ test("control secret comparison rejects absent or unequal values", () => {
   assert.equal(constantTimeSecretMatch("secret", "other"), false);
   assert.equal(constantTimeSecretMatch(undefined, "secret"), false);
 });
+
+
+test("crypto inventory rejects malformed identifiers and non-string metadata", () => {
+  assert.throws(() => assessCryptoInventory([{ asset_id: "bad id", algorithm: "RSA-3072" }]), /valid bounded/);
+  assert.throws(() => assessCryptoInventory([{ asset_id: "asset-1", algorithm: "RSA 3072" }]), /valid bounded/);
+  assert.throws(() => assessCryptoInventory([{ asset_id: "asset-1", algorithm: "RSA-3072", system: { name: "prod" } }]), /system must be a string/);
+  assert.throws(() => assessCryptoInventory([{ asset_id: "asset-1", algorithm: "RSA-3072", data_sensitivity: "x".repeat(41) }]), /exceeds its permitted length/);
+});
+
+test("crypto inventory treats case-variant asset IDs as duplicates", () => {
+  assert.throws(() => assessCryptoInventory([
+    { asset_id: "Key-A", algorithm: "RSA-3072" },
+    { asset_id: "key-a", algorithm: "ML-KEM-768" }
+  ]), /duplicates asset_id/);
+});
+
+test("crypto inventory enforces the 500-record ceiling", () => {
+  assert.throws(() => assessCryptoInventory(Array.from({ length: 501 }, (_, i) => ({
+    asset_id: `asset-${i}`,
+    algorithm: "AES-256-GCM"
+  }))), /no more than 500/);
+});
+
+test("fresh permit rejects missing identity, nonce, and invalid expiry types", () => {
+  const scenario = {
+    decision: "APPROVAL",
+    execution: "HELD",
+    policy: "critical-keys-v2",
+    resource: "prod-signing-key"
+  };
+  const base = {
+    human_approved: true,
+    resource: "prod-signing-key",
+    policy: "critical-keys-v2",
+    effect: "rotate_signing_key",
+    approval_trace_id: "approval_trace_test",
+    nonce: "nonce_test_123456",
+    expires_at: Date.now() + 60_000
+  };
+  assert.equal(evaluateFreshPermit(scenario, { ...base, approval_trace_id: "" }).execution, "HELD");
+  assert.equal(evaluateFreshPermit(scenario, { ...base, nonce: "" }).execution, "HELD");
+  assert.equal(evaluateFreshPermit(scenario, { ...base, expires_at: "tomorrow" }).execution, "HELD");
+});
