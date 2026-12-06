@@ -22,6 +22,8 @@ import {
 import { verifyOperatorIdentity } from "./operator-identity.mjs";
 
 export const app = express();
+// Per-process identifier for proving that shared control state is observed by distinct Cloud Run instances.
+const RUNTIME_INSTANCE_ID = crypto.randomUUID();
 app.use(helmet({
   crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
   contentSecurityPolicy: {
@@ -62,7 +64,7 @@ app.get("/api/control/status", async (req, res) => {
   if (!(await requireControlAccess(req, res))) return;
   try {
     const status = sharedControlStoreConfigured() ? await readSharedStopState() : getEmergencyStopStatus();
-    res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), dispatch_enabled: sharedControlStoreConfigured() && !status.active, ...status });
+    res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), dispatch_enabled: sharedControlStoreConfigured() && !status.active, runtime_instance_id: RUNTIME_INSTANCE_ID, cloud_run_service: process.env.K_SERVICE || null, cloud_run_revision: process.env.K_REVISION || null, ...status });
   } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
 });
 
