@@ -85,22 +85,27 @@ export function evaluateFreshPermit(scenario, approvalFact, now = Date.now()) {
 
 const PQC_STANDARD = /^(ML-KEM-(512|768|1024)|ML-DSA-(44|65|87)|SLH-DSA)(-|$)/i;
 const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|ECDHE|DH)(-|$)|^TLS-.*(RSA|ECDH|ECDHE|ECDSA)/i;
-const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|$)/i;
+const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|_|$)|^TLS-(AES|CHACHA20)(-|_|$)/i;
 
 export function assessCryptoInventory(entries) {
   if (!Array.isArray(entries) || entries.length > 500) {
     throw new TypeError("inventory must be an array containing no more than 500 metadata records.");
   }
 
+  const seenAssetIds = new Set();
   const assessed = entries.map((entry, index) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new TypeError(`inventory[${index}] must be an object.`);
     }
+    const forbiddenField = Object.keys(entry).find((key) => /(private.?key|key.?material|secret|credential|password|certificate.?pem)/i.test(key));
+    if (forbiddenField) throw new TypeError(`inventory[${index}] contains prohibited secret or key-material field: ${forbiddenField}`);
     const algorithm = String(entry.algorithm || "").trim().toUpperCase();
     const assetId = String(entry.asset_id || "").trim();
     if (!assetId || assetId.length > 120 || !algorithm || algorithm.length > 80) {
       throw new TypeError(`inventory[${index}] requires bounded asset_id and algorithm metadata.`);
     }
+    if (seenAssetIds.has(assetId)) throw new TypeError(`inventory[${index}] duplicates asset_id ${assetId}.`);
+    seenAssetIds.add(assetId);
 
     let posture;
     let action;
