@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      GOOGLE_CLOUD_PROJECT: hiop-ci-test
+      HIOP_APPROVAL_SECRET: ci-only-test-secret-not-used-for-live-credentials-0001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: npm install
+      - name: Check server syntax
+        run: node --check server.mjs
+      - name: Run tests
+        run: npm test
