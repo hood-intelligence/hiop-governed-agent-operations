@@ -90,3 +90,24 @@ provisioned and no service has been deployed by this change.
 The current operator authentication remains a shared bearer secret. The approver
 label is not a verified human identity. Bind the control endpoints and approval
 fact to a verified identity provider before production operation.
+
+
+## Verified operator identity
+
+Control endpoints and the approval-grant endpoint now verify Google ID tokens
+server-side using Google Auth Library. Configure:
+
+- `HIOP_CONTROL_OIDC_AUDIENCE`: the Google OAuth web client ID used by Google Identity Services.
+- `HIOP_CONTROL_ALLOWED_EMAILS`: comma-separated, exact allowlist of verified operator email addresses.
+- `HIOP_CONTROL_FIRESTORE_ENABLED=true`: explicitly enable the shared Firestore control plane.
+
+The interface uses Google Identity Services to obtain an ID token. The backend
+verifies the token signature, audience, verified-email claim, subject, and
+allowlist before accepting control actions. Approval evidence records the verified
+email, subject, and issuer; the user-supplied approver label is no longer trusted.
+The shared bearer secret is retained only as a CI test fixture when
+`NODE_ENV=test`; it is not a production authentication path.
+
+The Google OAuth client must be configured for the deployed origin and the
+allowlisted operator account(s). Until audience and allowlist configuration are
+present, control actions fail closed.
