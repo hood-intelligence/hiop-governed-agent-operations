@@ -370,6 +370,10 @@ function verifyApprovalToken(token) {
   if (typeof payload.nonce !== "string" || payload.nonce.length < 8 || payload.nonce.length > 128) {
     throw new Error("Approval token nonce is invalid.");
   }
+  if (typeof payload.trace_id !== "string" || !payload.trace_id || payload.trace_id.length > 120 ||
+      typeof payload.receipt_id !== "string" || !payload.receipt_id || payload.receipt_id.length > 120) {
+    throw new Error("Approval token is missing a bounded trace or parent receipt identifier.");
+  }
   return payload;
 }
 
