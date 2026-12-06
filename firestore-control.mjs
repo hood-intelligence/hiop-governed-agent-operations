@@ -31,7 +31,7 @@ export function createFirestoreControlPlane(db, options = {}) {
   }
 
   async function consumeNonce(nonce, expiresAt) {
-    if (typeof nonce !== "string" || nonce.length < 8 || nonce.length > 128 || !Number.isFinite(expiresAt)) {
+    if (typeof nonce !== "string" || nonce.length < 8 || nonce.length > 128 || !Number.isFinite(expiresAt) || expiresAt <= now()) {
       throw new TypeError("Invalid approval nonce.");
     }
     const ref = nonceRef(nonce);
