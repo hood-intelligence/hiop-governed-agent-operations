@@ -43,3 +43,5 @@ footer{text-align:center;color:#8093a5;font-size:10px;padding:24px 0 0}
 .control-result{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;color:#29445f}
 .crypto-assessment{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}
 .crypto-assessment textarea{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+.decision-badge.STOPPED{background:var(--red-soft);color:var(--red)}
