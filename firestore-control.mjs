@@ -65,7 +65,8 @@ export function createFirestoreControlPlane(db, options = {}) {
         trace_id: String(traceId || "").slice(0, 120),
         resource: String(resource || "").slice(0, 120),
         acquired_at: new Date(now()).toISOString(),
-        expires_at_ms: now() + ttl
+        expires_at_ms: now() + ttl,
+        expires_at: new Date(now() + ttl)
       });
     });
     return { id, expires_at: new Date(now() + ttl).toISOString() };
