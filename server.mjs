@@ -23,6 +23,7 @@ import {
   releaseDispatchLease,
   sharedControlStoreConfigured
 } from "./firestore-control.mjs";
+import { verifyOperatorIdentity } from "./operator-identity.mjs";
 
 export const app = express();
 app.use(helmet());
@@ -31,23 +32,18 @@ app.use(express.static("public", { extensions: ["html"] }));
 
 
 
-function requireControlAccess(req, res) {
-  const expected = process.env.HIOP_CONTROL_SECRET;
-  if (!expected || expected.length < 32) {
-    res.status(503).json({ ok: false, error: "Control API is disabled until HIOP_CONTROL_SECRET is configured." });
+async function requireControlAccess(req, res) {
+  try {
+    req.operatorIdentity = await verifyOperatorIdentity(req.get("authorization"));
+    return true;
+  } catch (err) {
+    res.status(err.status || 401).json({ ok: false, error: err.message, fail_closed: true });
     return false;
   }
-  const authorization = String(req.get("authorization") || "");
-  const provided = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  if (!constantTimeSecretMatch(provided, expected)) {
-    res.status(401).json({ ok: false, error: "Control authorization required." });
-    return false;
-  }
-  return true;
 }
 
 app.get("/api/control/status", async (req, res) => {
-  if (!requireControlAccess(req, res)) return;
+  if (!(await requireControlAccess(req, res))) return;
   try {
     const status = sharedControlStoreConfigured() ? await readSharedStopState() : getEmergencyStopStatus();
     res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), ...status });
@@ -60,7 +56,7 @@ app.post("/api/control/emergency-stop", async (req, res) => {
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured; distributed stop is disabled.");
     const status = await engageSharedEmergencyStop({
       reason: req.body?.reason || "Operator emergency stop",
-      actor: req.body?.actor || "authenticated-control-operator"
+      actor: req.operatorIdentity.email
     });
     writeLog("control.emergency_stop.engaged", status);
     res.status(status.drained ? 202 : 503).json({ ok: status.drained, ...status, fail_closed: !status.drained });
@@ -71,7 +67,7 @@ app.post("/api/control/emergency-stop/clear", async (req, res) => {
   if (!requireControlAccess(req, res)) return;
   try {
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured.");
-    const status = await clearSharedEmergencyStop({ actor: req.body?.actor || "authenticated-control-operator" });
+    const status = await clearSharedEmergencyStop({ actor: req.operatorIdentity.email });
     writeLog("control.emergency_stop.cleared", status);
     res.json({ ok: true, ...status });
   } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
@@ -94,6 +90,7 @@ app.post("/api/crypto/assess", (req, res) => {
 });
 
 app.post("/api/grant-approval", async (req, res) => {
+  if (!(await requireControlAccess(req, res))) return;
   const approvalTraceId = makeId("approval_trace");
   let approvalDispatchLease = null;
   try {
@@ -105,8 +102,7 @@ app.post("/api/grant-approval", async (req, res) => {
       payload.policy !== "critical-keys-v2"
     ) throw new Error("Approval scope mismatch.");
 
-    const approver = String(req.body?.approver || "").trim().slice(0, 80);
-    if (!approver) throw new Error("A human approver label is required.");
+    const approver = req.operatorIdentity.email;
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is required for approval dispatch.");
     if (!(await consumeSharedApprovalNonce(payload.nonce, payload.exp))) throw new Error("Approval token nonce has already been used.");
     const now = new Date().toISOString();
@@ -122,7 +118,9 @@ app.post("/api/grant-approval", async (req, res) => {
       expires_at: payload.exp,
       human_approved: true,
       approver,
-      approval_source: "operator_submission",
+      approver_subject: req.operatorIdentity.subject,
+      approver_issuer: req.operatorIdentity.issuer,
+      approval_source: "verified_google_identity",
       approved_at: now
     };
 
