@@ -149,6 +149,7 @@ app.post("/api/grant-approval", async (req, res) => {
       throw new Error("Human approval did not produce a fresh permit.");
     }
     await assertSharedDispatchAllowed();
+    approvalDispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
 
     const permitMessageId = await publish("authority.permit.issued", {
       trace_id: payload.trace_id,
@@ -161,8 +162,6 @@ app.post("/api/grant-approval", async (req, res) => {
       authority_delta: 0,
       issued_at: freshPermit.issued_at
     }, { decision: "PERMIT", resource: payload.resource });
-
-    approvalDispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
     await assertDispatchLeaseValid(approvalDispatchLease);
     const executionId = makeId("exec");
     const effect = {
@@ -203,12 +202,12 @@ app.post("/api/grant-approval", async (req, res) => {
       hash_algorithm: "SHA-256"
     };
 
-    await releaseDispatchLease(approvalDispatchLease);
-    approvalDispatchLease = null;
     const receiptMessageId = await publish("receipt.finalized", finalReceipt, {
       decision: "PERMIT",
       execution: "EXECUTED"
     });
+    await releaseDispatchLease(approvalDispatchLease);
+    approvalDispatchLease = null;
 
     writeLog("approval.execution.completed", {
       trace_id: payload.trace_id,
@@ -552,16 +551,15 @@ app.post("/api/governed-action", async (req, res) => {
       hash_algorithm: "SHA-256"
     };
 
-    if (dispatchLease) {
-      await releaseDispatchLease(dispatchLease);
-      dispatchLease = null;
-    }
-
     const receiptMessageId = await publish(
       "receipt.sealed",
       receipt,
       { decision: authority.decision, receipt_id: receiptId }
     );
+    if (dispatchLease) {
+      await releaseDispatchLease(dispatchLease);
+      dispatchLease = null;
+    }
 
     let approval = null;
     if (scenarioName === "approval") {
