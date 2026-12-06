@@ -242,6 +242,23 @@ $("engage-stop").addEventListener("click", async () => {
     $("control-result").textContent = error.message || String(error);
   }
 });
+$("clear-stop").addEventListener("click", async () => {
+  if (!confirm("Clear the shared emergency stop? This re-enables new dispatch lease acquisition across the configured control plane.")) return;
+  try {
+    const response = await fetch("/api/control/emergency-stop/clear", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ actor: "operator-supplied" })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Emergency stop clear failed.");
+    $("control-state").textContent = "DISPATCH ENABLED";
+    $("control-state").className = "service-chip live";
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    $("control-result").textContent = error.message || String(error);
+  }
+});
 $("assess-crypto").addEventListener("click", async () => {
   try {
     const inventory = JSON.parse($("crypto-inventory").value);
