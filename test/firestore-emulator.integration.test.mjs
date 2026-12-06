@@ -34,7 +34,8 @@ test("two independent Firestore clients share stop, drain, and nonce state", asy
       if (active) break;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    assert.equal(active, true, "instance A must observe instance B's shared stop");
+    assert.equal(active, true, "instance A must observe instance B shared stop");
+    await assert.rejects(planeA.clearStop({ actor: "premature-clear" }), { code: "HIOP_STOP_DRAIN_INCOMPLETE" });
 
     await assert.rejects(
       planeA.acquireLease({ actor: "instance-a", traceId: "trace-blocked", resource: "synthetic-resource" }),
