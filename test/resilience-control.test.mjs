@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  assessCryptoInventory,
+  assertDispatchAllowed,
+  consumeApprovalNonce,
+  constantTimeSecretMatch,
+  engageEmergencyStop,
+  evaluateFreshPermit,
+  getEmergencyStopStatus
+} from "../resilience-control.mjs";
+
+test("emergency stop blocks dispatch and is latched", () => {
+  const before = getEmergencyStopStatus();
+  assert.equal(before.active, false);
+  const stopped = engageEmergencyStop({ reason: "test", actor: "test-operator" });
+  assert.equal(stopped.active, true);
+  assert.throws(assertDispatchAllowed, { code: "HIOP_EMERGENCY_STOP_ACTIVE" });
+});
+
+test("approval does not itself dispatch; only a fresh scoped permit is returned", () => {
+  const scenario = {
+    decision: "APPROVAL",
+    execution: "HELD",
+    policy: "critical-keys-v2",
+    resource: "prod-signing-key",
+    reason: "approval required"
+  };
+  assert.equal(evaluateFreshPermit(scenario, null).execution, "HELD");
+  const permit = evaluateFreshPermit(scenario, {
+    human_approved: true,
+    resource: "prod-signing-key",
+    policy: "critical-keys-v2",
+    effect: "rotate_signing_key",
+    approval_trace_id: "approval_trace_test",
+    nonce: "nonce_test_123456",
+    expires_at: Date.now() + 60_000
+  });
+  assert.equal(permit.decision, "PERMIT");
+  assert.equal(permit.execution, "PERMITTED");
+  assert.equal(permit.authority_delta, 0);
+  assert.ok(permit.permit_id);
+});
+
+test("fresh permit rejects mismatched scope and expired approval", () => {
+  const scenario = {
+    decision: "APPROVAL",
+    execution: "HELD",
+    policy: "critical-keys-v2",
+    resource: "prod-signing-key",
+    reason: "approval required"
+  };
+  const base = {
+    human_approved: true,
+    resource: "other-key",
+    policy: "critical-keys-v2",
+    effect: "rotate_signing_key",
+    approval_trace_id: "approval_trace_test",
+    nonce: "nonce_test_123456",
+    expires_at: Date.now() + 60_000
+  };
+  assert.equal(evaluateFreshPermit(scenario, base).execution, "HELD");
+  assert.equal(evaluateFreshPermit(scenario, { ...base, resource: "prod-signing-key", expires_at: 1 }).execution, "HELD");
+});
+
+test("approval nonce cannot be consumed twice in this process", () => {
+  const nonce = `nonce_${Date.now()}_unique`;
+  assert.equal(consumeApprovalNonce(nonce), true);
+  assert.equal(consumeApprovalNonce(nonce), false);
+});
+
+test("crypto inventory separates PQC, classical public-key, symmetric and unknown algorithms", () => {
+  const report = assessCryptoInventory([
+    { asset_id: "a", algorithm: "ML-KEM-768" },
+    { asset_id: "b", algorithm: "RSA-3072" },
+    { asset_id: "c", algorithm: "AES-256-GCM" },
+    { asset_id: "d", algorithm: "CUSTOM-ALG" }
+  ]);
+  assert.equal(report.pqc_standardized_count, 1);
+  assert.equal(report.classical_public_key_count, 1);
+  assert.equal(report.symmetric_or_hash_count, 1);
+  assert.equal(report.unknown_count, 1);
+  assert.equal(report.source, "operator_supplied_metadata");
+});
+
+test("control secret comparison rejects absent or unequal values", () => {
+  assert.equal(constantTimeSecretMatch("secret", "secret"), true);
+  assert.equal(constantTimeSecretMatch("secret", "other"), false);
+  assert.equal(constantTimeSecretMatch(undefined, "secret"), false);
+});
