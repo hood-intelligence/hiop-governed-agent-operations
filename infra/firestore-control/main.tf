@@ -19,10 +19,9 @@ variable "region" {
   default     = "us-central1"
 }
 
-variable "runtime_service_account_id" {
+variable "runtime_service_account_email" {
   type        = string
-  description = "Cloud Run runtime service account ID."
-  default     = "hiop-control-runtime"
+  description = "Existing Cloud Run runtime service account email; preserve its existing Vertex AI and Pub/Sub roles."
 }
 
 provider "google" {
@@ -48,16 +47,10 @@ resource "google_firestore_database" "control" {
   depends_on = [google_project_service.firestore]
 }
 
-resource "google_service_account" "runtime" {
-  project      = var.project_id
-  account_id   = var.runtime_service_account_id
-  display_name = "HIOP shared control-plane runtime"
-}
-
 resource "google_project_iam_member" "firestore_user" {
   project = var.project_id
   role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
+  member  = "serviceAccount:${var.runtime_service_account_email}"
 
   condition {
     title       = "HIOP dedicated control database only"
@@ -72,8 +65,8 @@ output "firestore_database" {
 }
 
 output "runtime_service_account" {
-  value       = google_service_account.runtime.email
-  description = "Attach this service account to the separately reviewed Cloud Run service."
+  value       = var.runtime_service_account_email
+  description = "Existing Cloud Run runtime service account granted access to the dedicated control database."
 }
 
 resource "google_firestore_field" "approval_nonce_expiry_ttl" {
