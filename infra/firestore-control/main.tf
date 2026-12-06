@@ -75,3 +75,14 @@ output "runtime_service_account" {
   value       = google_service_account.runtime.email
   description = "Attach this service account to the separately reviewed Cloud Run service."
 }
+
+resource "google_firestore_field" "approval_nonce_expiry_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.control.name
+  collection = "hiop_control"
+  field      = "expires_at"
+
+  ttl_config {}
+
+  depends_on = [google_firestore_database.control]
+}
