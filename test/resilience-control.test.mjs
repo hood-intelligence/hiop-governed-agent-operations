@@ -29,6 +29,10 @@ test("approval does not itself dispatch; only a fresh scoped permit is returned"
   assert.equal(evaluateFreshPermit(scenario, null).execution, "HELD");
   const permit = evaluateFreshPermit(scenario, {
     human_approved: true,
+    approval_source: "verified_google_identity",
+    approver: "ci-operator@hoodintelligence.test",
+    approver_subject: "ci-test-subject",
+    approver_issuer: "https://accounts.google.com",
     resource: "prod-signing-key",
     policy: "critical-keys-v2",
     effect: "rotate_signing_key",
@@ -52,6 +56,10 @@ test("fresh permit rejects mismatched scope and expired approval", () => {
   };
   const base = {
     human_approved: true,
+    approval_source: "verified_google_identity",
+    approver: "ci-operator@hoodintelligence.test",
+    approver_subject: "ci-test-subject",
+    approver_issuer: "https://accounts.google.com",
     resource: "other-key",
     policy: "critical-keys-v2",
     effect: "rotate_signing_key",
@@ -129,6 +137,10 @@ test("fresh permit rejects missing identity, nonce, and invalid expiry types", (
   };
   const base = {
     human_approved: true,
+    approval_source: "verified_google_identity",
+    approver: "ci-operator@hoodintelligence.test",
+    approver_subject: "ci-test-subject",
+    approver_issuer: "https://accounts.google.com",
     resource: "prod-signing-key",
     policy: "critical-keys-v2",
     effect: "rotate_signing_key",
