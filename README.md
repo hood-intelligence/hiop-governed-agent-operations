@@ -37,24 +37,15 @@ Do not claim an additional-model bonus unless a second Google AI model is actual
 
 ## Resilience and cryptographic inventory endpoints
 
-The interface exposes the following authenticated control endpoints. Configure
-`HIOP_CONTROL_SECRET` with a random secret of at least 32 characters and supply
-it as a Bearer token in the control panel:
+The interface exposes authenticated control endpoints using verified Google ID tokens:
 
-- `GET /api/control/status` — read the current emergency-stop latch.
-- `POST /api/control/emergency-stop` — latch the current process instance in a stopped state.
+- `GET /api/control/config` — publish the public Google OAuth client ID for sign-in.
+- `GET /api/control/status` — read the shared emergency-stop latch and dispatch availability.
+- `POST /api/control/emergency-stop` — engage the shared stop and wait for active dispatch leases to drain.
+- `POST /api/control/emergency-stop/clear` — clear the shared stop after verified operator authentication.
 - `POST /api/crypto/assess` — classify operator-supplied algorithm metadata for inventory triage.
 
-Set `HIOP_EMERGENCY_STOP=true` to start a process with dispatch blocked.
-
-**Scope limitation:** the stop latch and approval-nonce replay cache are process-local.
-They are not durable or coordinated across Cloud Run instances, regions, or separate
-dispatchers. This implementation is a tested single-instance control demonstration,
-not a global kill switch. The approver label is operator-supplied and is not
-proof of the approver's identity; production human approval must be bound to an
-authenticated identity and an independently verified approval event. Do not use it as the sole emergency control for production.
-A distributed deployment requires a strongly consistent shared control store and
-a dispatch transaction that checks that store immediately before each effect.
+When Firestore is not explicitly enabled and provisioned, distributed dispatch and stop operations fail closed.
 
 **Cryptographic inventory limitation:** the assessor classifies metadata supplied by
 an operator. It does not discover systems, inspect certificates, validate algorithms,
@@ -79,7 +70,7 @@ To enable the shared adapter in a separately provisioned environment:
 - Set `GOOGLE_CLOUD_PROJECT` and, when applicable, `HIOP_CONTROL_FIRESTORE_DATABASE`.
 - Grant the Cloud Run service identity only the Firestore permissions required for
   the dedicated control collection.
-- Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed.
+- Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed. The Terraform template creates a dedicated database with delete protection, scopes the runtime role to that database using an IAM condition, and enables TTL cleanup for approval nonce records.
 
 The adapter is disabled by default. When disabled, approval dispatch and the
 distributed emergency-stop operation fail closed. CI runs with Firestore disabled;
