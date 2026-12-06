@@ -73,10 +73,11 @@ To enable the shared adapter in a separately provisioned environment:
 - Configure `HIOP_CONTROL_COLLECTION` and `HIOP_DISPATCH_LEASE_TTL_MS` as needed. The Terraform template creates a dedicated database with delete protection, scopes the runtime role to that database using an IAM condition, and enables TTL cleanup for approval nonce records.
 
 The adapter is disabled by default. When disabled, approval dispatch and the
-distributed emergency-stop operation fail closed. CI runs with Firestore disabled;
-a Firestore emulator or isolated cloud integration test with multiple service
-instances is still required before production use. No cloud database has been
-provisioned and no service has been deployed by this change.
+distributed emergency-stop operation fail closed. CI runs the shared adapter against the Firestore emulator, including two independent
+Firestore clients observing the same stop latch, lease drain, nonce replay state, and
+stop-clear guard. A final acceptance test against the actual Cloud Run service identity
+and multiple deployed instances is still required before production use. No cloud
+database has been provisioned and no service has been deployed by this change.
 
 Operator authentication uses Google ID tokens verified against the configured
 OAuth audience and exact email allowlist. The approval record stores the verified
