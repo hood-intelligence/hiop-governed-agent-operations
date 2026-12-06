@@ -15,6 +15,11 @@ jobs:
       NODE_ENV: test
       GOOGLE_CLOUD_PROJECT: hiop-ci-test
       HIOP_APPROVAL_SECRET: ci-only-test-secret-not-used-for-live-credentials-0001
+      HIOP_CONTROL_SECRET: ci-only-control-secret-not-used-for-live-credentials-0001
+      HIOP_CONTROL_FIRESTORE_ENABLED: "true"
+      HIOP_CONTROL_FIRESTORE_DATABASE: "(default)"
+      HIOP_CONTROL_OIDC_AUDIENCE: ci-test-audience
+      HIOP_CONTROL_ALLOWED_EMAILS: ci-operator@hoodintelligence.test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,7 +27,19 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: npm install
+      - name: Audit runtime dependency vulnerabilities
+        run: npm audit --audit-level=moderate
       - name: Check server syntax
         run: node --check server.mjs
-      - name: Run tests
-        run: npm test
+      - name: Check browser script syntax
+        run: node --check public/app.js
+      - name: Run Firestore-backed tests
+        run: npx --yes firebase-tools@14.12.0 emulators:exec --project hiop-ci-test --only firestore "npm test"
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra/firestore-control
+      - name: Validate Firestore infrastructure
+        working-directory: infra/firestore-control
+        run: terraform init -backend=false && terraform validate

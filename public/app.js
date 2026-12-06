@@ -165,19 +165,20 @@ $("grant-approval").addEventListener("click", async () => {
   try {
     const response = await fetch("/api/grant-approval", {
       method: "POST",
-      headers: {"content-type":"application/json"},
-      body: JSON.stringify({approval_token: pendingApprovalToken, approver: "judge-operator"})
+      headers: controlHeaders(),
+      body: JSON.stringify({approval_token: pendingApprovalToken})
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "Approval failed.");
 
     $("approval-box").classList.add("hidden");
-    $("decision-title").textContent = "Approved and executed.";
-    $("decision-badge").className = "decision-badge ALLOW";
-    $("decision-badge").textContent = "APPROVED";
-    $("decision-reason").textContent = "Bounded human authority approved only the named synthetic signing-key rotation. The effect executed and the final receipt was sealed.";
-    $("decision").textContent = "APPROVED";
+    $("decision-title").textContent = "Fresh permit issued and synthetic effect executed.";
+    $("decision-badge").className = "decision-badge PERMIT";
+    $("decision-badge").textContent = "PERMIT";
+    $("decision-reason").textContent = "The human approval fact re-entered the authority evaluator. A fresh, scoped PERMIT was issued with authority_delta=0 before the synthetic effect."; 
+    $("decision").textContent = "PERMIT";
     $("execution").textContent = "EXECUTED";
+    $("policy").textContent = data.receipt.policy;
     $("receipt-id").textContent = data.receipt.receipt_id;
     $("receipt-decision").textContent = data.receipt.decision;
     $("receipt-execution").textContent = data.receipt.execution;
@@ -203,4 +204,112 @@ $("grant-approval").addEventListener("click", async () => {
   }
 });
 
+let operatorIdToken = null;
+function controlHeaders() {
+  if (!operatorIdToken) throw new Error("Sign in with an allowlisted Google account first.");
+  return { "content-type": "application/json", "authorization": `Bearer ${operatorIdToken}` };
+}
+async function initializeGoogleSignIn() {
+  const state = $("operator-identity-state");
+  try {
+    const response = await fetch("/api/control/config", { cache: "no-store" });
+    const config = await response.json();
+    if (!config.google_sign_in_enabled || !config.google_client_id) {
+      state.textContent = "Google sign-in is not configured on this service. Control actions remain disabled.";
+      return;
+    }
+    if (!window.google?.accounts?.id) {
+      state.textContent = "Google Identity Services did not load. Check the browser network policy and retry.";
+      return;
+    }
+    window.google.accounts.id.initialize({
+      client_id: config.google_client_id,
+      callback: (credentialResponse) => {
+        operatorIdToken = credentialResponse.credential;
+        state.textContent = "Google identity token received. The server will verify the account allowlist on each control request.";
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true
+    });
+    window.google.accounts.id.renderButton($("google-signin"), {
+      theme: "outline",
+      size: "large",
+      text: "signin_with",
+      shape: "rectangular"
+    });
+  } catch (error) {
+    state.textContent = error.message || String(error);
+  }
+}
+window.addEventListener("load", initializeGoogleSignIn);
+$("check-control").addEventListener("click", async () => {
+  const status = $("control-state");
+  try {
+    const response = await fetch("/api/control/status", { headers: controlHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Control status unavailable.");
+    status.textContent = data.active ? "STOP ENGAGED" : data.dispatch_enabled ? "DISPATCH ENABLED" : "DISPATCH DISABLED";
+    status.className = `service-chip ${data.active || !data.dispatch_enabled ? "error" : "live"}`;
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    status.textContent = "CONTROL ERROR";
+    status.className = "service-chip error";
+    $("control-result").textContent = error.message || String(error);
+  }
+});
+$("engage-stop").addEventListener("click", async () => {
+  if (!confirm("Engage the shared emergency stop? New dispatch leases will be blocked across instances and active leases will be drained.")) return;
+  try {
+    const response = await fetch("/api/control/emergency-stop", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ reason: "Operator initiated emergency stop", actor: "operator-supplied" })
+    });
+    const data = await response.json();
+    if (data.active) {
+      $("control-state").textContent = data.drained === false ? "STOP ENGAGED · DRAIN PENDING" : "STOP ENGAGED";
+      $("control-state").className = "service-chip error";
+    }
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+    if (!response.ok) {
+      throw new Error(data.error || (data.active && data.drained === false
+        ? "Emergency stop is engaged, but one or more dispatch leases have not drained yet."
+        : "Emergency stop failed."));
+    }
+  } catch (error) {
+    $("control-result").textContent = error.message || String(error);
+  }
+});
+$("clear-stop").addEventListener("click", async () => {
+  if (!confirm("Clear the shared emergency stop? This re-enables new dispatch lease acquisition across the configured control plane.")) return;
+  try {
+    const response = await fetch("/api/control/emergency-stop/clear", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ actor: "operator-supplied" })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Emergency stop clear failed.");
+    $("control-state").textContent = "DISPATCH ENABLED";
+    $("control-state").className = "service-chip live";
+    $("control-result").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    $("control-result").textContent = error.message || String(error);
+  }
+});
+$("assess-crypto").addEventListener("click", async () => {
+  try {
+    const inventory = JSON.parse($("crypto-inventory").value);
+    const response = await fetch("/api/crypto/assess", {
+      method: "POST",
+      headers: controlHeaders(),
+      body: JSON.stringify({ inventory })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Crypto inventory assessment failed.");
+    $("crypto-result").textContent = JSON.stringify(data.report, null, 2);
+  } catch (error) {
+    $("crypto-result").textContent = error.message || String(error);
+  }
+});
 setScenario("allow");

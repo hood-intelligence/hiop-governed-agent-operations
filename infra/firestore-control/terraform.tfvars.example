@@ -1,0 +1,3 @@
+project_id = "replace-with-existing-hood-project-id"
+region = "us-central1"
+runtime_service_account_email = "replace-with-existing-cloud-run-runtime@replace-project.iam.gserviceaccount.com"
