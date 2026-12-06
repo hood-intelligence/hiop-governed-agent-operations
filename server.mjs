@@ -3,12 +3,67 @@ import helmet from "helmet";
 import crypto from "node:crypto";
 import { PubSub } from "@google-cloud/pubsub";
 import { GoogleGenAI } from "@google/genai";
+import {
+  assessCryptoInventory,
+  assertDispatchAllowed,
+  consumeApprovalNonce,
+  constantTimeSecretMatch,
+  engageEmergencyStop,
+  evaluateFreshPermit,
+  getEmergencyStopStatus
+} from "./resilience-control.mjs";
 
 const app = express();
 app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static("public", { extensions: ["html"] }));
 
+
+
+function requireControlAccess(req, res) {
+  const expected = process.env.HIOP_CONTROL_SECRET;
+  if (!expected || expected.length < 32) {
+    res.status(503).json({ ok: false, error: "Control API is disabled until HIOP_CONTROL_SECRET is configured." });
+    return false;
+  }
+  const authorization = String(req.get("authorization") || "");
+  const provided = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!constantTimeSecretMatch(provided, expected)) {
+    res.status(401).json({ ok: false, error: "Control authorization required." });
+    return false;
+  }
+  return true;
+}
+
+app.get("/api/control/status", (_req, res) => {
+  res.json({ ok: true, ...getEmergencyStopStatus() });
+});
+
+app.post("/api/control/emergency-stop", (req, res) => {
+  if (!requireControlAccess(req, res)) return;
+  const status = engageEmergencyStop({
+    reason: req.body?.reason || "Operator emergency stop",
+    actor: req.body?.actor || "authenticated-control-operator"
+  });
+  writeLog("control.emergency_stop.engaged", status);
+  res.status(202).json({ ok: true, ...status });
+});
+
+app.post("/api/crypto/assess", (req, res) => {
+  if (!requireControlAccess(req, res)) return;
+  try {
+    const report = assessCryptoInventory(req.body?.inventory);
+    writeLog("crypto.inventory.assessed", {
+      inventory_count: report.inventory_count,
+      pqc_standardized_count: report.pqc_standardized_count,
+      classical_public_key_count: report.classical_public_key_count,
+      unknown_count: report.unknown_count
+    });
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err?.message || String(err) });
+  }
+});
 
 app.post("/api/grant-approval", async (req, res) => {
   const approvalTraceId = makeId("approval_trace");
@@ -21,35 +76,64 @@ app.post("/api/grant-approval", async (req, res) => {
       payload.policy !== "critical-keys-v2"
     ) throw new Error("Approval scope mismatch.");
 
-    const approver = String(req.body?.approver || "judge-operator").slice(0, 80);
-    const executionId = makeId("exec");
+    const approver = String(req.body?.approver || "").trim().slice(0, 80);
+    if (!approver) throw new Error("A human approver label is required.");
+    if (!consumeApprovalNonce(payload.nonce)) throw new Error("Approval token nonce has already been used.");
     const now = new Date().toISOString();
 
-    const approvalMessageId = await publish("approval.granted", {
+    const approvalFact = {
       trace_id: payload.trace_id,
       approval_trace_id: approvalTraceId,
       original_receipt_id: payload.receipt_id,
       resource: payload.resource,
       policy: payload.policy,
+      effect: payload.effect,
+      nonce: payload.nonce,
+      expires_at: payload.exp,
+      human_approved: true,
       approver,
-      decision: "APPROVED",
-      execution: "PERMITTED",
-      execution_id: executionId,
+      approval_source: "operator_submission",
       approved_at: now
-    }, { decision: "APPROVED", resource: payload.resource });
+    };
 
+    const approvalMessageId = await publish("human.approval.fact", approvalFact, {
+      resource: payload.resource,
+      policy: payload.policy
+    });
+
+    const freshPermit = evaluateFreshPermit(scenarios.approval, approvalFact);
+    if (freshPermit.decision !== "PERMIT" || freshPermit.execution !== "PERMITTED") {
+      throw new Error("Human approval did not produce a fresh permit.");
+    }
+
+    const permitMessageId = await publish("authority.permit.issued", {
+      trace_id: payload.trace_id,
+      approval_trace_id: approvalTraceId,
+      permit_id: freshPermit.permit_id,
+      resource: payload.resource,
+      policy: payload.policy,
+      decision: freshPermit.decision,
+      execution: freshPermit.execution,
+      authority_delta: 0,
+      issued_at: freshPermit.issued_at
+    }, { decision: "PERMIT", resource: payload.resource });
+
+    assertDispatchAllowed();
+    const executionId = makeId("exec");
     const effect = {
       effect_type: "synthetic_signing_key_rotation",
       resource: payload.resource,
       old_key_state: "REVOKED_SIMULATED",
       new_key_state: "ACTIVE_SIMULATED",
       execution_id: executionId,
-      observed_at: now
+      permit_id: freshPermit.permit_id,
+      observed_at: new Date().toISOString()
     };
 
     const effectMessageId = await publish("effect.observed", {
       trace_id: payload.trace_id,
       approval_trace_id: approvalTraceId,
+      permit_id: freshPermit.permit_id,
       ...effect
     }, { execution_id: executionId, resource: payload.resource });
 
@@ -58,10 +142,12 @@ app.post("/api/grant-approval", async (req, res) => {
       parent_receipt_id: payload.receipt_id,
       trace_id: payload.trace_id,
       approval_trace_id: approvalTraceId,
+      permit_id: freshPermit.permit_id,
+      authority_delta: 0,
       approver,
       resource: payload.resource,
       policy: payload.policy,
-      decision: "APPROVED",
+      decision: "PERMIT",
       execution: "EXECUTED",
       effect,
       finalized_at: new Date().toISOString()
@@ -87,12 +173,15 @@ app.post("/api/grant-approval", async (req, res) => {
 
     res.json({
       ok: true,
-      decision: "APPROVED",
+      decision: "PERMIT",
       execution: "EXECUTED",
+      permit_id: freshPermit.permit_id,
+      authority_delta: 0,
       effect,
       receipt: finalReceipt,
       activity: [
-        { event: "approval.granted", status: "approved", message_id: approvalMessageId },
+        { event: "human.approval.fact", status: "recorded", message_id: approvalMessageId },
+        { event: "authority.permit.issued", status: "permitted", message_id: permitMessageId },
         { event: "effect.observed", status: "executed", message_id: effectMessageId },
         { event: "receipt.finalized", status: "sealed", message_id: receiptMessageId }
       ]
@@ -323,6 +412,7 @@ app.post("/api/governed-action", async (req, res) => {
   }
 
   try {
+    assertDispatchAllowed();
     writeLog("agent.requested", {
       trace_id: traceId,
       receipt_id: receiptId,
@@ -344,6 +434,7 @@ app.post("/api/governed-action", async (req, res) => {
       vertex = { model: MODEL, location: REGION, text: "", degraded: true };
     }
 
+    assertDispatchAllowed();
     const authority = evaluateAuthority(scenario);
     const authorityEvent = {
       trace_id: traceId,
