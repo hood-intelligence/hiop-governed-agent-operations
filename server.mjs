@@ -1,11 +1,16 @@
 import express from "express";
+import helmet from "helmet";
 import crypto from "node:crypto";
 import { PubSub } from "@google-cloud/pubsub";
 import { GoogleGenAI } from "@google/genai";
 
 const app = express();
+// Apply security headers before routes and static assets.
+app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static("public", { extensions: ["html"] }));
+
+
 
 
 app.post("/api/grant-approval", async (req, res) => {
