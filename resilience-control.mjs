@@ -91,7 +91,7 @@ const PQC_ALGORITHMS = new Set([
   "SLH-DSA"
 ]);
 const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|DH)(-|$)/i;
-const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|HMAC)(-|$)/i;
+const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|$)/i;
 
 export function assessCryptoInventory(entries) {
   if (!Array.isArray(entries) || entries.length > 500) {
