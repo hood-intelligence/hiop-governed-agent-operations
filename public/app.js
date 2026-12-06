@@ -129,7 +129,6 @@ $("run").addEventListener("click", async () => {
       pendingApprovalToken = data.approval.token;
       $("approval-scope").textContent = data.approval.scope;
       $("approval-expiry").textContent = data.approval.expires_at;
-      $("approver-label").value = "";
       $("approval-box").classList.remove("hidden");
       $("workflow-state").textContent = "HELD";
       $("step-effect").className = "flow-step active";
@@ -167,7 +166,7 @@ $("grant-approval").addEventListener("click", async () => {
     const response = await fetch("/api/grant-approval", {
       method: "POST",
       headers: {"content-type":"application/json"},
-      body: JSON.stringify({approval_token: pendingApprovalToken, approver: $("approver-label").value.trim()})
+      body: JSON.stringify({approval_token: pendingApprovalToken})
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "Approval failed.");
@@ -205,10 +204,9 @@ $("grant-approval").addEventListener("click", async () => {
   }
 });
 
-let controlSecret = "";
 function controlHeaders() {
-  controlSecret = $("control-secret").value;
-  return { "content-type": "application/json", "authorization": `Bearer ${controlSecret}` };
+  const idToken = $("control-secret").value.trim();
+  return { "content-type": "application/json", "authorization": `Bearer ${idToken}` };
 }
 $("check-control").addEventListener("click", async () => {
   const status = $("control-state");
@@ -226,7 +224,7 @@ $("check-control").addEventListener("click", async () => {
   }
 });
 $("engage-stop").addEventListener("click", async () => {
-  if (!confirm("Engage the emergency stop for this service instance? New governed dispatches on this instance will be blocked.")) return;
+  if (!confirm("Engage the shared emergency stop? New dispatch leases will be blocked across instances and active leases will be drained.")) return;
   try {
     const response = await fetch("/api/control/emergency-stop", {
       method: "POST",
