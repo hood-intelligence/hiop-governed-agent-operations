@@ -42,7 +42,7 @@ export function createFirestoreControlPlane(db, options = {}) {
         kind: "approval_nonce",
         nonce_hash: ref.id.slice("nonce_".length),
         consumed_at: new Date(now()).toISOString(),
-        expires_at: new Date(expiresAt).toISOString()
+        expires_at: new Date(expiresAt)
       });
       return true;
     });
