@@ -79,15 +79,32 @@ app.get("/api/control/status", async (req, res) => {
 
 app.post("/api/control/emergency-stop", async (req, res) => {
   if (!(await requireControlAccess(req, res))) return;
+  const reason = req.body?.reason ?? "Operator emergency stop";
+  if (typeof reason !== "string" || reason.length > 240) {
+    return res.status(400).json({ ok: false, error: "reason must be a string of at most 240 characters.", request_id: req.requestId });
+  }
   try {
     if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured; distributed stop is disabled.");
     const status = await engageSharedEmergencyStop({
-      reason: req.body?.reason || "Operator emergency stop",
+      reason,
       actor: req.operatorIdentity.email
     });
-    writeLog("control.emergency_stop.engaged", status);
-    res.status(status.drained ? 202 : 503).json({ ok: status.drained, ...status, fail_closed: !status.drained });
-  } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
+    writeLog("control.emergency_stop.engaged", { ...status, request_id: req.requestId });
+    res.status(status.drained ? 202 : 503).json({ ok: status.drained, ...status, request_id: req.requestId, fail_closed: !status.drained });
+  } catch (err) {
+    const latched = sharedControlStoreConfigured()
+      ? await readSharedStopState().catch(() => null)
+      : null;
+    res.status(503).json({
+      ok: false,
+      error: err.message,
+      active: latched?.active === true,
+      generation: latched?.generation ?? null,
+      drained: false,
+      request_id: req.requestId,
+      fail_closed: true
+    });
+  }
 });
 
 app.post("/api/control/emergency-stop/clear", async (req, res) => {
