@@ -37,13 +37,13 @@ resource "google_project_service" "firestore" {
 }
 
 resource "google_firestore_database" "control" {
-  project     = var.project_id
-  name        = "hiop-control"
-  location_id = var.region
-  type                  = "FIRESTORE_NATIVE"
-  concurrency_mode      = "OPTIMISTIC"
+  project                 = var.project_id
+  name                    = "hiop-control"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  concurrency_mode        = "OPTIMISTIC"
   delete_protection_state = "DELETE_PROTECTION_ENABLED"
-  deletion_policy       = "PREVENT"
+  deletion_policy         = "PREVENT"
 
   depends_on = [google_project_service.firestore]
 }
@@ -56,8 +56,8 @@ resource "google_service_account" "runtime" {
 
 resource "google_project_iam_member" "firestore_user" {
   project = var.project_id
-  role   = "roles/datastore.user"
-  member = "serviceAccount:${google_service_account.runtime.email}"
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
 
   condition {
     title       = "HIOP dedicated control database only"
