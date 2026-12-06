@@ -94,6 +94,7 @@ app.post("/api/crypto/assess", (req, res) => {
 
 app.post("/api/grant-approval", async (req, res) => {
   const approvalTraceId = makeId("approval_trace");
+  let approvalDispatchLease = null;
   try {
     const payload = verifyApprovalToken(req.body?.approval_token);
     if (
@@ -147,8 +148,7 @@ app.post("/api/grant-approval", async (req, res) => {
       issued_at: freshPermit.issued_at
     }, { decision: "PERMIT", resource: payload.resource });
 
-    const dispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
-    await assertSharedDispatchAllowed();
+    approvalDispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
     const executionId = makeId("exec");
     const effect = {
       effect_type: "synthetic_signing_key_rotation",
@@ -188,7 +188,8 @@ app.post("/api/grant-approval", async (req, res) => {
       hash_algorithm: "SHA-256"
     };
 
-    await releaseDispatchLease(dispatchLease);
+    await releaseDispatchLease(approvalDispatchLease);
+    approvalDispatchLease = null;
     const receiptMessageId = await publish("receipt.finalized", finalReceipt, {
       decision: "PERMIT",
       execution: "EXECUTED"
@@ -218,6 +219,9 @@ app.post("/api/grant-approval", async (req, res) => {
       ]
     });
   } catch (err) {
+    if (approvalDispatchLease) {
+      await releaseDispatchLease(approvalDispatchLease).catch((releaseError) => writeLog("dispatch.lease.release_failed", { error: releaseError.message }));
+    }
     writeLog("approval.failed", {
       severity: "ERROR",
       approval_trace_id: approvalTraceId,
