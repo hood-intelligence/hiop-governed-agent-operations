@@ -16,7 +16,8 @@ jobs:
       GOOGLE_CLOUD_PROJECT: hiop-ci-test
       HIOP_APPROVAL_SECRET: ci-only-test-secret-not-used-for-live-credentials-0001
       HIOP_CONTROL_SECRET: ci-only-control-secret-not-used-for-live-credentials-0001
-      HIOP_CONTROL_FIRESTORE_ENABLED: "false"
+      HIOP_CONTROL_FIRESTORE_ENABLED: "true"
+      HIOP_CONTROL_FIRESTORE_DATABASE: hiop-control
       HIOP_CONTROL_OIDC_AUDIENCE: ci-test-audience
       HIOP_CONTROL_ALLOWED_EMAILS: ci-operator@hoodintelligence.test
     steps:
@@ -30,8 +31,8 @@ jobs:
         run: node --check server.mjs
       - name: Check browser script syntax
         run: node --check public/app.js
-      - name: Run tests
-        run: npm test
+      - name: Run Firestore-backed tests
+        run: npx --yes firebase-tools@14.12.0 emulators:exec --project hiop-ci-test --only firestore "npm test"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.10.5"
