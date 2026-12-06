@@ -23,15 +23,17 @@ test("control endpoints require authentication and expose stop and crypto assess
   };
   const before = await fetch(`${baseUrl}/api/control/status`, { headers });
   assert.equal(before.status, 200);
-  assert.equal((await before.json()).active, false);
+  const status = await before.json();
+  assert.equal(status.active, false);
+  assert.equal(status.shared_store_configured, false);
 
   const stop = await fetch(`${baseUrl}/api/control/emergency-stop`, {
     method: "POST",
     headers,
     body: JSON.stringify({ reason: "integration test", actor: "test-operator" })
   });
-  assert.equal(stop.status, 202);
-  assert.equal((await stop.json()).active, true);
+  assert.equal(stop.status, 503);
+  assert.equal((await stop.json()).fail_closed, true);
 
   const assessment = await fetch(`${baseUrl}/api/crypto/assess`, {
     method: "POST",
