@@ -32,3 +32,11 @@ jobs:
         run: node --check public/app.js
       - name: Run tests
         run: npm test
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra/firestore-control
+      - name: Validate Firestore infrastructure
+        working-directory: infra/firestore-control
+        run: terraform init -backend=false && terraform validate
