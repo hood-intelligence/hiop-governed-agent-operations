@@ -12,6 +12,16 @@ import {
   evaluateFreshPermit,
   getEmergencyStopStatus
 } from "./resilience-control.mjs";
+import {
+  acquireDispatchLease,
+  assertSharedDispatchAllowed,
+  clearSharedEmergencyStop,
+  consumeSharedApprovalNonce,
+  engageSharedEmergencyStop,
+  readSharedStopState,
+  releaseDispatchLease,
+  sharedControlStoreConfigured
+} from "./firestore-control.mjs";
 
 export const app = express();
 app.use(helmet());
@@ -35,19 +45,35 @@ function requireControlAccess(req, res) {
   return true;
 }
 
-app.get("/api/control/status", (req, res) => {
+app.get("/api/control/status", async (req, res) => {
   if (!requireControlAccess(req, res)) return;
-  res.json({ ok: true, ...getEmergencyStopStatus() });
+  try {
+    const status = sharedControlStoreConfigured() ? await readSharedStopState() : getEmergencyStopStatus();
+    res.json({ ok: true, shared_store_configured: sharedControlStoreConfigured(), ...status });
+  } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
 });
 
-app.post("/api/control/emergency-stop", (req, res) => {
+app.post("/api/control/emergency-stop", async (req, res) => {
   if (!requireControlAccess(req, res)) return;
-  const status = engageEmergencyStop({
-    reason: req.body?.reason || "Operator emergency stop",
-    actor: req.body?.actor || "authenticated-control-operator"
-  });
-  writeLog("control.emergency_stop.engaged", status);
-  res.status(202).json({ ok: true, ...status });
+  try {
+    if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured; distributed stop is disabled.");
+    const status = await engageSharedEmergencyStop({
+      reason: req.body?.reason || "Operator emergency stop",
+      actor: req.body?.actor || "authenticated-control-operator"
+    });
+    writeLog("control.emergency_stop.engaged", status);
+    res.status(status.drained ? 202 : 503).json({ ok: status.drained, ...status, fail_closed: !status.drained });
+  } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
+});
+
+app.post("/api/control/emergency-stop/clear", async (req, res) => {
+  if (!requireControlAccess(req, res)) return;
+  try {
+    if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is not configured.");
+    const status = await clearSharedEmergencyStop({ actor: req.body?.actor || "authenticated-control-operator" });
+    writeLog("control.emergency_stop.cleared", status);
+    res.json({ ok: true, ...status });
+  } catch (err) { res.status(503).json({ ok: false, error: err.message, fail_closed: true }); }
 });
 
 app.post("/api/crypto/assess", (req, res) => {
@@ -79,7 +105,8 @@ app.post("/api/grant-approval", async (req, res) => {
 
     const approver = String(req.body?.approver || "").trim().slice(0, 80);
     if (!approver) throw new Error("A human approver label is required.");
-    if (!consumeApprovalNonce(payload.nonce)) throw new Error("Approval token nonce has already been used.");
+    if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is required for approval dispatch.");
+    if (!(await consumeSharedApprovalNonce(payload.nonce, payload.exp))) throw new Error("Approval token nonce has already been used.");
     const now = new Date().toISOString();
 
     const approvalFact = {
@@ -106,7 +133,7 @@ app.post("/api/grant-approval", async (req, res) => {
     if (freshPermit.decision !== "PERMIT" || freshPermit.execution !== "PERMITTED") {
       throw new Error("Human approval did not produce a fresh permit.");
     }
-    assertDispatchAllowed();
+    await assertSharedDispatchAllowed();
 
     const permitMessageId = await publish("authority.permit.issued", {
       trace_id: payload.trace_id,
@@ -120,7 +147,8 @@ app.post("/api/grant-approval", async (req, res) => {
       issued_at: freshPermit.issued_at
     }, { decision: "PERMIT", resource: payload.resource });
 
-    assertDispatchAllowed();
+    const dispatchLease = await acquireDispatchLease({ actor: approver, traceId: payload.trace_id, resource: payload.resource });
+    await assertSharedDispatchAllowed();
     const executionId = makeId("exec");
     const effect = {
       effect_type: "synthetic_signing_key_rotation",
@@ -160,6 +188,7 @@ app.post("/api/grant-approval", async (req, res) => {
       hash_algorithm: "SHA-256"
     };
 
+    await releaseDispatchLease(dispatchLease);
     const receiptMessageId = await publish("receipt.finalized", finalReceipt, {
       decision: "PERMIT",
       execution: "EXECUTED"
@@ -361,11 +390,11 @@ async function publish(eventType, payload, attributes = {}) {
   return messageId;
 }
 
-function evaluateAuthority(scenario, approvalFact = null) {
+function evaluateAuthority(scenario, approvalFact = null, stopState = getEmergencyStopStatus()) {
   // Human approval is a fact, not authority. It must re-enter this deterministic
   // authority boundary, which issues a new PERMIT only after scope and expiry checks.
   if (scenario.decision === "APPROVAL" && approvalFact) {
-    if (getEmergencyStopStatus().active) {
+    if (stopState.active) {
       return {
         decision: "STOPPED",
         execution: "BLOCKED",
@@ -377,7 +406,7 @@ function evaluateAuthority(scenario, approvalFact = null) {
   }
   // The model never determines authority. This deterministic authority boundary
   // is deliberately separate from the Vertex planning call.
-  if (scenario.execution === "PERMITTED" && getEmergencyStopStatus().active) {
+  if (scenario.execution === "PERMITTED" && stopState.active) {
     return {
       decision: "STOPPED",
       execution: "BLOCKED",
