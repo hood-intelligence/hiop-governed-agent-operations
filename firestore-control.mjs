@@ -5,7 +5,8 @@ const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT
 const databaseId = process.env.HIOP_CONTROL_FIRESTORE_DATABASE || "(default)";
 const collection = process.env.HIOP_CONTROL_COLLECTION || "hiop_control";
 const leaseTtlMs = Math.max(15_000, Number(process.env.HIOP_DISPATCH_LEASE_TTL_MS || 60_000));
-const firestore = projectId ? new Firestore({ projectId, databaseId }) : null;
+const firestoreEnabled = String(process.env.HIOP_CONTROL_FIRESTORE_ENABLED || "false").toLowerCase() === "true";
+const firestore = firestoreEnabled && projectId ? new Firestore({ projectId, databaseId }) : null;
 const stateRef = () => firestore.collection(collection).doc("global");
 const nonceRef = (nonce) => firestore.collection(collection).doc("nonce_" + crypto.createHash("sha256").update(nonce).digest("hex"));
 const leaseRef = (id) => firestore.collection(collection).doc("lease_" + id);
