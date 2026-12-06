@@ -4,8 +4,7 @@ import { app } from "../server.mjs";
 
 const controlSecret = process.env.HIOP_CONTROL_SECRET;
 const server = app.listen(0);
-const address = server.address();
-const baseUrl = `http://127.0.0.1:${address.port}`;
+let baseUrl;
 
 test("control endpoints require authentication and expose stop and crypto assessment", async (t) => {
   await new Promise((resolve) => server.once("listening", resolve));
