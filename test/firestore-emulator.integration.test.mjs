@@ -63,6 +63,6 @@ test("two independent Firestore clients share stop, drain, and nonce state", asy
     await planeA.releaseLease(nextLease);
   } finally {
     await planeA.clearStop({ actor: "test-cleanup" }).catch(() => {});
-    await Promise.all([clientA.close(), clientB.close()]);
+    await Promise.all([clientA.terminate(), clientB.terminate()]);
   }
 });
