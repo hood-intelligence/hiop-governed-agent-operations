@@ -55,13 +55,17 @@ export function evaluateFreshPermit(scenario, approvalFact, now = Date.now()) {
   if (
     !approvalFact ||
     approvalFact.human_approved !== true ||
+    approvalFact.approval_source !== "verified_google_identity" ||
+    typeof approvalFact.approver !== "string" || !approvalFact.approver.includes("@") ||
+    typeof approvalFact.approver_subject !== "string" || !approvalFact.approver_subject ||
+    typeof approvalFact.approver_issuer !== "string" || !approvalFact.approver_issuer ||
     approvalFact.resource !== scenario.resource ||
     approvalFact.policy !== scenario.policy ||
     approvalFact.effect !== "rotate_signing_key" ||
-    !approvalFact.approval_trace_id ||
-    !approvalFact.nonce ||
-    !Number.isFinite(approvalFact.expires_at) ||
-    now > approvalFact.expires_at
+    typeof approvalFact.approval_trace_id !== "string" || !approvalFact.approval_trace_id ||
+    typeof approvalFact.nonce !== "string" || approvalFact.nonce.length < 8 ||
+    !Number.isSafeInteger(approvalFact.expires_at) ||
+    now >= approvalFact.expires_at
   ) {
     return {
       decision: "APPROVAL",
