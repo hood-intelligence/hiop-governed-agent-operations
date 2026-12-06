@@ -71,13 +71,16 @@ test("approval nonce cannot be consumed twice in this process", () => {
 
 test("crypto inventory separates PQC, classical public-key, symmetric and unknown algorithms", () => {
   const report = assessCryptoInventory([
-    { asset_id: "a", algorithm: "ML-KEM-768" },
+    { asset_id: "a", algorithm: "ML-KEM-512" },
+    { asset_id: "e", algorithm: "ML-DSA-44" },
+    { asset_id: "f", algorithm: "SLH-DSA-SHA2-128S" },
     { asset_id: "b", algorithm: "RSA-3072" },
     { asset_id: "c", algorithm: "AES-256-GCM" },
-    { asset_id: "d", algorithm: "CUSTOM-ALG" }
+    { asset_id: "d", algorithm: "CUSTOM-ALG" },
+    { asset_id: "g", algorithm: "TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256" }
   ]);
-  assert.equal(report.pqc_standardized_count, 1);
-  assert.equal(report.classical_public_key_count, 1);
+  assert.equal(report.pqc_standardized_count, 3);
+  assert.equal(report.classical_public_key_count, 2);
   assert.equal(report.symmetric_or_hash_count, 1);
   assert.equal(report.unknown_count, 1);
   assert.equal(report.source, "operator_supplied_metadata");
