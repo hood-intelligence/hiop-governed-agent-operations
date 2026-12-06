@@ -25,5 +25,7 @@ jobs:
         run: npm install
       - name: Check server syntax
         run: node --check server.mjs
+      - name: Check browser script syntax
+        run: node --check public/app.js
       - name: Run tests
         run: npm test
