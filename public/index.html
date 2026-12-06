@@ -214,13 +214,14 @@
             </div>
             <span class="service-chip neutral" id="control-state">STATUS NOT CHECKED</span>
           </div>
-          <p class="control-note">Control API access requires the configured operator secret. The stop latch shown here is scoped to this running service instance; it is not a distributed infrastructure shutdown.</p>
+          <p class="control-note">Control API access requires the configured operator secret. When Firestore control is enabled, the stop latch is shared across service instances and waits for active dispatch leases to drain.</p>
           <label class="control-field">Control API secret
             <input id="control-secret" type="password" autocomplete="off" placeholder="HIOP_CONTROL_SECRET" />
           </label>
           <div class="control-actions">
             <button id="check-control" class="secondary-button" type="button">Check stop status</button>
-            <button id="engage-stop" class="danger-button" type="button">Engage instance stop</button>
+            <button id="engage-stop" class="danger-button" type="button">Engage shared emergency stop</button>
+            <button id="clear-stop" class="secondary-button" type="button">Clear stop (authorized)</button>
           </div>
           <div id="control-result" class="control-result" aria-live="polite">No control action taken.</div>
           <div class="crypto-assessment">
