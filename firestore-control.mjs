@@ -109,6 +109,16 @@ export function createFirestoreControlPlane(db, options = {}) {
   }
 
   async function clearStop({ actor }) {
+    const activeSnapshot = await db.collection(collection).where("kind", "==", "dispatch_lease").get();
+    const activeLeases = activeSnapshot.docs.filter((doc) =>
+      doc.data().status === "active" && Number(doc.data().expires_at_ms || 0) > now()
+    );
+    if (activeLeases.length) {
+      const error = new Error("Emergency stop cannot be cleared while dispatch leases remain active.");
+      error.code = "HIOP_STOP_DRAIN_INCOMPLETE";
+      error.active_dispatches_remaining = activeLeases.length;
+      throw error;
+    }
     await db.runTransaction(async (tx) => {
       const ref = stateRef();
       const snap = await tx.get(ref);
