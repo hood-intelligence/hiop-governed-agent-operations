@@ -7,7 +7,9 @@ Mandatory contest stack:
 - Pub/Sub
 
 Winning path:
-`APPROVAL → HELD → Grant Bounded Approval → synthetic effect observed → final receipt sealed`
+`APPROVAL → HELD → HUMAN APPROVAL FACT → RE-ENTER AUTHORITY → fresh PERMIT → synthetic effect observed → final receipt sealed`
+
+The approval receipt records `authority_delta=0`. `PERMIT_WITH_APPROVAL` is never dispatched; the human approval fact is re-evaluated and a new scoped permit is issued before the synthetic effect.
 
 Safety:
 Synthetic contest data only. No HoodCar production systems, customer data, real signing keys, payments, or destructive effectors are connected.
@@ -31,3 +33,32 @@ Bonus materials included:
 - Devpost copy
 
 Do not claim an additional-model bonus unless a second Google AI model is actually integrated and visibly exercised.
+
+
+## Resilience and cryptographic inventory endpoints
+
+The interface exposes the following authenticated control endpoints. Configure
+`HIOP_CONTROL_SECRET` with a random secret of at least 32 characters and supply
+it as a Bearer token in the control panel:
+
+- `GET /api/control/status` — read the current emergency-stop latch.
+- `POST /api/control/emergency-stop` — latch the current process instance in a stopped state.
+- `POST /api/crypto/assess` — classify operator-supplied algorithm metadata for inventory triage.
+
+Set `HIOP_EMERGENCY_STOP=true` to start a process with dispatch blocked.
+
+**Scope limitation:** the stop latch and approval-nonce replay cache are process-local.
+They are not durable or coordinated across Cloud Run instances, regions, or separate
+dispatchers. This implementation is a tested single-instance control demonstration,
+not a global kill switch. Do not use it as the sole emergency control for production.
+A distributed deployment requires a strongly consistent shared control store and
+a dispatch transaction that checks that store immediately before each effect.
+
+**Cryptographic inventory limitation:** the assessor classifies metadata supplied by
+an operator. It does not discover systems, inspect certificates, validate algorithms,
+or scan keys. Submit algorithm names and asset metadata only—never key material or
+secrets. A PQC label is not proof of implementation or compliance; vendor, protocol,
+interoperability, and migration validation remain required.
+
+No production systems, real signing keys, customer data, or destructive effectors
+are connected by this change.
