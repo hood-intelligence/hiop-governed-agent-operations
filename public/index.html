@@ -124,6 +124,7 @@
             <div class="section-label">BOUNDED HUMAN AUTHORITY</div>
             <h3>Execution is held. A named human grant is required.</h3>
             <p>This grant is scoped only to <strong id="approval-scope">—</strong> and expires at <span id="approval-expiry">—</span>.</p>
+            <label class="approver-field">Approver label (operator supplied)<input id="approver-label" type="text" maxlength="80" autocomplete="off" placeholder="Enter approver identifier" required /></label>
           </div>
           <button id="grant-approval" class="approval-button">Grant Bounded Approval</button>
         </section>
@@ -204,6 +205,35 @@
             </div>
           </section>
         </div>
+
+        <section class="card resilience-panel">
+          <div class="section-head">
+            <div>
+              <div class="section-label">RESILIENCE & TRUST CONTROLS</div>
+              <h3>Dispatch interlock · Cryptographic inventory</h3>
+            </div>
+            <span class="service-chip neutral" id="control-state">STATUS NOT CHECKED</span>
+          </div>
+          <p class="control-note">Control API access requires the configured operator secret. The stop latch shown here is scoped to this running service instance; it is not a distributed infrastructure shutdown.</p>
+          <label class="control-field">Control API secret
+            <input id="control-secret" type="password" autocomplete="off" placeholder="HIOP_CONTROL_SECRET" />
+          </label>
+          <div class="control-actions">
+            <button id="check-control" class="secondary-button" type="button">Check stop status</button>
+            <button id="engage-stop" class="danger-button" type="button">Engage instance stop</button>
+          </div>
+          <div id="control-result" class="control-result" aria-live="polite">No control action taken.</div>
+          <div class="crypto-assessment">
+            <label class="control-field">Cryptographic inventory metadata (JSON)
+              <textarea id="crypto-inventory" rows="6" spellcheck="false">[
+  {"asset_id":"example-signing-service","system":"example only","algorithm":"RSA-3072","data_sensitivity":"high"},
+  {"asset_id":"example-api-transport","system":"example only","algorithm":"TLS-ECDHE","data_sensitivity":"high"}
+]</textarea>
+            </label>
+            <button id="assess-crypto" class="secondary-button" type="button">Assess inventory metadata</button>
+            <pre id="crypto-result" class="control-result" aria-live="polite">No assessment run. Example records are illustrative, not discovered assets.</pre>
+          </div>
+        </section>
 
         <section class="judge-proof card">
           <div>
