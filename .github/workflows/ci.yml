@@ -15,6 +15,7 @@ jobs:
       NODE_ENV: test
       GOOGLE_CLOUD_PROJECT: hiop-ci-test
       HIOP_APPROVAL_SECRET: ci-only-test-secret-not-used-for-live-credentials-0001
+      HIOP_CONTROL_SECRET: ci-only-control-secret-not-used-for-live-credentials-0001
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
