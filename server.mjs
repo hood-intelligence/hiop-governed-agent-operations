@@ -13,7 +13,7 @@ import {
   getEmergencyStopStatus
 } from "./resilience-control.mjs";
 
-const app = express();
+export const app = express();
 app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static("public", { extensions: ["html"] }));
