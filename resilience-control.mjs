@@ -99,13 +99,29 @@ export function assessCryptoInventory(entries) {
     }
     const forbiddenField = Object.keys(entry).find((key) => /(private.?key|key.?material|secret|credential|password|certificate.?pem)/i.test(key));
     if (forbiddenField) throw new TypeError(`inventory[${index}] contains prohibited secret or key-material field: ${forbiddenField}`);
+    if (entry.asset_id !== undefined && typeof entry.asset_id !== "string") {
+      throw new TypeError(`inventory[${index}].asset_id must be a string.`);
+    }
+    if (entry.algorithm !== undefined && typeof entry.algorithm !== "string") {
+      throw new TypeError(`inventory[${index}].algorithm must be a string.`);
+    }
+    for (const field of ["system", "data_sensitivity"]) {
+      if (entry[field] !== undefined && typeof entry[field] !== "string") {
+        throw new TypeError(`inventory[${index}].${field} must be a string.`);
+      }
+      if (typeof entry[field] === "string" && entry[field].length > (field === "system" ? 120 : 40)) {
+        throw new TypeError(`inventory[${index}].${field} exceeds its permitted length.`);
+      }
+    }
     const algorithm = String(entry.algorithm || "").trim().toUpperCase();
     const assetId = String(entry.asset_id || "").trim();
-    if (!assetId || assetId.length > 120 || !algorithm || algorithm.length > 80) {
-      throw new TypeError(`inventory[${index}] requires bounded asset_id and algorithm metadata.`);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(assetId) ||
+        !/^[A-Z0-9][A-Z0-9._+/-]{0,79}$/.test(algorithm)) {
+      throw new TypeError(`inventory[${index}] requires a valid bounded asset_id and algorithm identifier.`);
     }
-    if (seenAssetIds.has(assetId)) throw new TypeError(`inventory[${index}] duplicates asset_id ${assetId}.`);
-    seenAssetIds.add(assetId);
+    const normalizedAssetId = assetId.toLowerCase();
+    if (seenAssetIds.has(normalizedAssetId)) throw new TypeError(`inventory[${index}] duplicates asset_id ${assetId}.`);
+    seenAssetIds.add(normalizedAssetId);
 
     let posture;
     let action;
