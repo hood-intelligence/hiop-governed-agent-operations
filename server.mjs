@@ -39,7 +39,16 @@ app.use(helmet({
     }
   }
 }));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "32kb", strict: true }));
+app.use((req, res, next) => {
+  req.requestId = crypto.randomUUID();
+  res.setHeader("X-Request-Id", req.requestId);
+  if (req.path.startsWith("/api/") || req.path === "/healthz") {
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+  }
+  next();
+});
 app.use(express.static("public", { extensions: ["html"] }));
 
 
@@ -248,11 +257,17 @@ app.post("/api/grant-approval", async (req, res) => {
   }
 });
 
-app.use((req, res, next) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Cache-Control", req.path.startsWith("/api/") ? "no-store" : "public, max-age=60");
-  next();
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err?.status === 413 ? 413 : err?.status === 400 ? 400 : 500;
+  if (status === 500) writeLog("http.unhandled_error", { severity: "ERROR", request_id: req.requestId, error: err?.message || "unknown" });
+  res.status(status).json({
+    ok: false,
+    error: status === 413 ? "Request body exceeds the 32 KB limit." :
+      status === 400 ? "Request body is malformed JSON." : "Internal request failure.",
+    request_id: req.requestId,
+    fail_closed: true
+  });
 });
 
 
@@ -318,14 +333,37 @@ function mintApprovalToken(payload) {
 }
 
 function verifyApprovalToken(token) {
-  const [encoded, signature] = String(token || "").split(".");
-  if (!encoded || !signature) throw new Error("Malformed approval token.");
+  if (typeof token !== "string" || token.length > 4096) {
+    throw new Error("Approval token is missing or exceeds the permitted size.");
+  }
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error("Malformed approval token.");
+  const [encoded, signature] = parts;
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded) || !/^[A-Za-z0-9_-]+$/.test(signature)) {
+    throw new Error("Malformed approval token encoding.");
+  }
   const expected = hmac(encoded);
   const a = Buffer.from(signature);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error("Approval token signature invalid.");
-  const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-  if (Date.now() > payload.exp) throw new Error("Approval token expired.");
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    throw new Error("Approval token payload is not valid JSON.");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Approval token payload must be an object.");
+  }
+  if (!Number.isSafeInteger(payload.exp) || payload.exp <= Date.now()) {
+    throw new Error("Approval token is expired or has an invalid expiry.");
+  }
+  if (payload.exp > Date.now() + 10 * 60 * 1000) {
+    throw new Error("Approval token expiry exceeds the permitted approval window.");
+  }
+  if (typeof payload.nonce !== "string" || payload.nonce.length < 8 || payload.nonce.length > 128) {
+    throw new Error("Approval token nonce is invalid.");
+  }
   return payload;
 }
 
