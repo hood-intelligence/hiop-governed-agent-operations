@@ -248,8 +248,8 @@ $("check-control").addEventListener("click", async () => {
     const response = await fetch("/api/control/status", { headers: controlHeaders() });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Control status unavailable.");
-    status.textContent = data.active ? "STOP ENGAGED" : "DISPATCH ENABLED";
-    status.className = `service-chip ${data.active ? "error" : "live"}`;
+    status.textContent = data.active ? "STOP ENGAGED" : data.dispatch_enabled ? "DISPATCH ENABLED" : "DISPATCH DISABLED";
+    status.className = `service-chip ${data.active || !data.dispatch_enabled ? "error" : "live"}`;
     $("control-result").textContent = JSON.stringify(data, null, 2);
   } catch (error) {
     status.textContent = "CONTROL ERROR";
