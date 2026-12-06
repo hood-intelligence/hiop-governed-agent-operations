@@ -50,7 +50,9 @@ Set `HIOP_EMERGENCY_STOP=true` to start a process with dispatch blocked.
 **Scope limitation:** the stop latch and approval-nonce replay cache are process-local.
 They are not durable or coordinated across Cloud Run instances, regions, or separate
 dispatchers. This implementation is a tested single-instance control demonstration,
-not a global kill switch. Do not use it as the sole emergency control for production.
+not a global kill switch. The approver label is operator-supplied and is not
+proof of the approver's identity; production human approval must be bound to an
+authenticated identity and an independently verified approval event. Do not use it as the sole emergency control for production.
 A distributed deployment requires a strongly consistent shared control store and
 a dispatch transaction that checks that store immediately before each effect.
 
