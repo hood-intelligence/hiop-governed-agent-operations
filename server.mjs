@@ -365,10 +365,26 @@ function evaluateAuthority(scenario, approvalFact = null) {
   // Human approval is a fact, not authority. It must re-enter this deterministic
   // authority boundary, which issues a new PERMIT only after scope and expiry checks.
   if (scenario.decision === "APPROVAL" && approvalFact) {
+    if (getEmergencyStopStatus().active) {
+      return {
+        decision: "STOPPED",
+        execution: "BLOCKED",
+        policy: scenario.policy,
+        reason: "Emergency stop is engaged; no fresh permit can be issued."
+      };
+    }
     return evaluateFreshPermit(scenario, approvalFact);
   }
   // The model never determines authority. This deterministic authority boundary
   // is deliberately separate from the Vertex planning call.
+  if (scenario.execution === "PERMITTED" && getEmergencyStopStatus().active) {
+    return {
+      decision: "STOPPED",
+      execution: "BLOCKED",
+      policy: scenario.policy,
+      reason: "Emergency stop is engaged; dispatch is blocked."
+    };
+  }
   return {
     decision: scenario.decision,
     execution: scenario.execution,
@@ -419,7 +435,6 @@ app.post("/api/governed-action", async (req, res) => {
   }
 
   try {
-    assertDispatchAllowed();
     writeLog("agent.requested", {
       trace_id: traceId,
       receipt_id: receiptId,
@@ -441,8 +456,8 @@ app.post("/api/governed-action", async (req, res) => {
       vertex = { model: MODEL, location: REGION, text: "", degraded: true };
     }
 
-    assertDispatchAllowed();
     const authority = evaluateAuthority(scenario);
+    if (authority.execution === "PERMITTED") assertDispatchAllowed();
     const authorityEvent = {
       trace_id: traceId,
       receipt_id: receiptId,
