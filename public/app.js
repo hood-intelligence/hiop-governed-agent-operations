@@ -266,10 +266,16 @@ $("engage-stop").addEventListener("click", async () => {
       body: JSON.stringify({ reason: "Operator initiated emergency stop", actor: "operator-supplied" })
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Emergency stop failed.");
-    $("control-state").textContent = "STOP ENGAGED";
-    $("control-state").className = "service-chip error";
+    if (data.active) {
+      $("control-state").textContent = data.drained === false ? "STOP ENGAGED · DRAIN PENDING" : "STOP ENGAGED";
+      $("control-state").className = "service-chip error";
+    }
     $("control-result").textContent = JSON.stringify(data, null, 2);
+    if (!response.ok) {
+      throw new Error(data.error || (data.active && data.drained === false
+        ? "Emergency stop is engaged, but one or more dispatch leases have not drained yet."
+        : "Emergency stop failed."));
+    }
   } catch (error) {
     $("control-result").textContent = error.message || String(error);
   }
