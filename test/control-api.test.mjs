@@ -14,6 +14,28 @@ test("control endpoints require authentication and expose stop and crypto assess
     server.close((error) => error ? reject(error) : resolve());
   }));
 
+  const config = await fetch(`${baseUrl}/api/control/config`);
+  assert.equal(config.status, 200);
+  assert.match(config.headers.get("x-request-id") || "", /^[0-9a-f-]{36}$/i);
+  assert.match(config.headers.get("cache-control") || "", /no-store/);
+
+  const malformed = await fetch(`${baseUrl}/api/crypto/assess`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{not-json"
+  });
+  assert.equal(malformed.status, 400);
+  const malformedBody = await malformed.json();
+  assert.equal(malformedBody.fail_closed, true);
+  assert.ok(malformedBody.request_id);
+
+  const oversized = await fetch(`${baseUrl}/api/crypto/assess`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ padding: "x".repeat(33_000) })
+  });
+  assert.equal(oversized.status, 413);
+
   const unauthenticated = await fetch(`${baseUrl}/api/control/status`);
   assert.equal(unauthenticated.status, 401);
 
