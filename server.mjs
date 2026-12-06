@@ -455,6 +455,7 @@ app.post("/api/governed-action", async (req, res) => {
   const traceId = makeId("trace");
   const receiptId = makeId("rcpt_hiop");
   const startedAt = new Date().toISOString();
+  let dispatchLease = null;
 
   if (!scenario) {
     return res.status(400).json({
@@ -485,8 +486,12 @@ app.post("/api/governed-action", async (req, res) => {
       vertex = { model: MODEL, location: REGION, text: "", degraded: true };
     }
 
-    const authority = evaluateAuthority(scenario);
-    if (authority.execution === "PERMITTED") assertDispatchAllowed();
+    const sharedStop = sharedControlStoreConfigured() ? await readSharedStopState() : getEmergencyStopStatus();
+    const authority = evaluateAuthority(scenario, null, sharedStop);
+    if (authority.execution === "PERMITTED") {
+      if (!sharedControlStoreConfigured()) throw new Error("Shared Firestore control plane is required before dispatch.");
+      dispatchLease = await acquireDispatchLease({ actor: scenario.agent, traceId, resource: scenario.resource });
+    }
     const authorityEvent = {
       trace_id: traceId,
       receipt_id: receiptId,
@@ -527,6 +532,11 @@ app.post("/api/governed-action", async (req, res) => {
       evidence_hash: evidenceHash,
       hash_algorithm: "SHA-256"
     };
+
+    if (dispatchLease) {
+      await releaseDispatchLease(dispatchLease);
+      dispatchLease = null;
+    }
 
     const receiptMessageId = await publish(
       "receipt.sealed",
@@ -572,8 +582,8 @@ app.post("/api/governed-action", async (req, res) => {
       resource: scenario.resource,
       request: scenario.request,
       policy: scenario.policy,
-      decision: scenario.decision,
-      execution: scenario.execution,
+      decision: authority.decision,
+      execution: authority.execution,
       vertex: {
         model: vertex.model,
         location: vertex.location,
@@ -596,6 +606,9 @@ app.post("/api/governed-action", async (req, res) => {
       ]
     });
   } catch (err) {
+    if (dispatchLease) {
+      await releaseDispatchLease(dispatchLease).catch((releaseError) => writeLog("dispatch.lease.release_failed", { error: releaseError.message }));
+    }
     writeLog("governed.action.failed", {
       severity: "ERROR",
       trace_id: traceId,
