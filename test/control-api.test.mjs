@@ -48,6 +48,8 @@ test("control endpoints require authentication and expose stop and crypto assess
   };
   const before = await fetch(`${baseUrl}/api/control/status`, { headers });
   assert.equal(before.status, 200);
+  assert.match(before.headers.get("cache-control") || "", /no-store/);
+  assert.ok(before.headers.get("x-request-id"));
   const status = await before.json();
   assert.equal(status.active, false);
   assert.equal(status.shared_store_configured, true);
