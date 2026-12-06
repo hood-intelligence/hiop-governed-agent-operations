@@ -26,7 +26,20 @@ import {
 import { verifyOperatorIdentity } from "./operator-identity.mjs";
 
 export const app = express();
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "https://accounts.google.com", "https://apis.google.com"],
+      frameSrc: ["'self'", "https://accounts.google.com"],
+      connectSrc: ["'self'", "https://accounts.google.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
+      imgSrc: ["'self'", "data:", "https://*.googleusercontent.com"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"]
+    }
+  }
+}));
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static("public", { extensions: ["html"] }));
 
@@ -41,6 +54,12 @@ async function requireControlAccess(req, res) {
     return false;
   }
 }
+
+app.get("/api/control/config", (_req, res) => {
+  const audience = process.env.HIOP_CONTROL_OIDC_AUDIENCE || "";
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ google_sign_in_enabled: Boolean(audience), google_client_id: audience || null });
+});
 
 app.get("/api/control/status", async (req, res) => {
   if (!(await requireControlAccess(req, res))) return;
