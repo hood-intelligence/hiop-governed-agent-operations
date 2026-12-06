@@ -64,6 +64,7 @@ test("shared Firestore control plane blocks new leases and drains existing lease
   assert.equal(stopping.active, true);
   assert.equal(stopping.drained, false);
   assert.equal(stopping.active_dispatches_remaining, 1);
+  await assert.rejects(plane.clearStop({ actor: "test-operator" }), { code: "HIOP_STOP_DRAIN_INCOMPLETE" });
   await assert.rejects(
     plane.acquireLease({ actor: "test-operator", traceId: "trace-2", resource: "asset-2" }),
     { code: "HIOP_EMERGENCY_STOP_ACTIVE" }
