@@ -257,18 +257,7 @@ app.post("/api/grant-approval", async (req, res) => {
   }
 });
 
-app.use((err, req, res, next) => {
-  if (res.headersSent) return next(err);
-  const status = err?.status === 413 ? 413 : err?.status === 400 ? 400 : 500;
-  if (status === 500) writeLog("http.unhandled_error", { severity: "ERROR", request_id: req.requestId, error: err?.message || "unknown" });
-  res.status(status).json({
-    ok: false,
-    error: status === 413 ? "Request body exceeds the 32 KB limit." :
-      status === 400 ? "Request body is malformed JSON." : "Internal request failure.",
-    request_id: req.requestId,
-    fail_closed: true
-  });
-});
+
 
 
 const PROJECT_ID =
@@ -704,3 +693,16 @@ if (process.env.NODE_ENV !== "test") {
     });
   });
 }
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err?.status === 413 ? 413 : err?.status === 400 ? 400 : 500;
+  if (status === 500) writeLog("http.unhandled_error", { severity: "ERROR", request_id: req.requestId, error: err?.message || "unknown" });
+  res.status(status).json({
+    ok: false,
+    error: status === 413 ? "Request body exceeds the 32 KB limit." :
+      status === 400 ? "Request body is malformed JSON." : "Internal request failure.",
+    request_id: req.requestId,
+    fail_closed: true
+  });
+});
