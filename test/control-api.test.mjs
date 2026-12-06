@@ -8,6 +8,9 @@ const address = server.address();
 const baseUrl = `http://127.0.0.1:${address.port}`;
 
 test("control endpoints require authentication and expose stop and crypto assessment", async (t) => {
+  await new Promise((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${address.port}`;
   t.after(() => new Promise((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   }));
