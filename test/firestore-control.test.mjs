@@ -100,3 +100,12 @@ test("expired dispatch lease is rejected immediately before effect", async () =>
   clock += 15_001;
   await assert.rejects(plane.assertLeaseValid(lease), { code: "HIOP_DISPATCH_LEASE_INVALID" });
 });
+
+
+test("shared nonce store rejects expired and malformed nonce records", async () => {
+  const plane = createFirestoreControlPlane(memoryFirestore(), { collection: "nonce_validation_test" });
+  await assert.rejects(plane.consumeNonce("nonce-expired-123", Date.now() - 1), /Invalid approval nonce/);
+  await assert.rejects(plane.consumeNonce("short", Date.now() + 60_000), /Invalid approval nonce/);
+  await assert.rejects(plane.consumeNonce("nonce-invalid-exp-123", Number.NaN), /Invalid approval nonce/);
+  assert.equal(await plane.consumeNonce("nonce-valid-123456", Date.now() + 60_000), true);
+});
