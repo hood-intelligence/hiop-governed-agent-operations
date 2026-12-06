@@ -101,10 +101,9 @@ export async function engageSharedEmergencyStop({ reason, actor, drainTimeoutMs 
   do {
     const snapshot = await firestore.collection(collection)
       .where("kind", "==", "dispatch_lease")
-      .where("status", "==", "active")
       .get();
     activeLeases = snapshot.docs
-      .filter((doc) => Number(doc.data().expires_at_ms || 0) > Date.now())
+      .filter((doc) => doc.data().status === "active" && Number(doc.data().expires_at_ms || 0) > Date.now())
       .map((doc) => ({ id: doc.id, resource: doc.data().resource, trace_id: doc.data().trace_id }));
     if (!activeLeases.length || Date.now() >= deadline) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -147,4 +146,16 @@ export async function assertSharedDispatchAllowed() {
 
 export function sharedControlStoreConfigured() {
   return Boolean(firestore);
+}
+
+export async function assertDispatchLeaseValid(lease) {
+  requireStore();
+  if (!lease?.id) throw new Error("Dispatch lease is missing.");
+  const snap = await leaseRef(lease.id).get();
+  if (!snap.exists || snap.data().status !== "active" || Number(snap.data().expires_at_ms || 0) <= Date.now()) {
+    const error = new Error("Dispatch lease expired or was revoked; effect is blocked.");
+    error.code = "HIOP_DISPATCH_LEASE_INVALID";
+    throw error;
+  }
+  return true;
 }
