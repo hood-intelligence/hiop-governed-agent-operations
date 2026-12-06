@@ -17,6 +17,8 @@ jobs:
       HIOP_APPROVAL_SECRET: ci-only-test-secret-not-used-for-live-credentials-0001
       HIOP_CONTROL_SECRET: ci-only-control-secret-not-used-for-live-credentials-0001
       HIOP_CONTROL_FIRESTORE_ENABLED: "false"
+      HIOP_CONTROL_OIDC_AUDIENCE: ci-test-audience
+      HIOP_CONTROL_ALLOWED_EMAILS: ci-operator@hoodintelligence.test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
