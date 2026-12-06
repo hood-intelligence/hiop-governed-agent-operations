@@ -165,7 +165,7 @@ $("grant-approval").addEventListener("click", async () => {
   try {
     const response = await fetch("/api/grant-approval", {
       method: "POST",
-      headers: {"content-type":"application/json"},
+      headers: controlHeaders(),
       body: JSON.stringify({approval_token: pendingApprovalToken})
     });
     const data = await response.json();
@@ -204,10 +204,44 @@ $("grant-approval").addEventListener("click", async () => {
   }
 });
 
+let operatorIdToken = null;
 function controlHeaders() {
-  const idToken = $("control-secret").value.trim();
-  return { "content-type": "application/json", "authorization": `Bearer ${idToken}` };
+  if (!operatorIdToken) throw new Error("Sign in with an allowlisted Google account first.");
+  return { "content-type": "application/json", "authorization": `Bearer ${operatorIdToken}` };
 }
+async function initializeGoogleSignIn() {
+  const state = $("operator-identity-state");
+  try {
+    const response = await fetch("/api/control/config", { cache: "no-store" });
+    const config = await response.json();
+    if (!config.google_sign_in_enabled || !config.google_client_id) {
+      state.textContent = "Google sign-in is not configured on this service. Control actions remain disabled.";
+      return;
+    }
+    if (!window.google?.accounts?.id) {
+      state.textContent = "Google Identity Services did not load. Check the browser network policy and retry.";
+      return;
+    }
+    window.google.accounts.id.initialize({
+      client_id: config.google_client_id,
+      callback: (credentialResponse) => {
+        operatorIdToken = credentialResponse.credential;
+        state.textContent = "Google identity token received. The server will verify the account allowlist on each control request.";
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true
+    });
+    window.google.accounts.id.renderButton($("google-signin"), {
+      theme: "outline",
+      size: "large",
+      text: "signin_with",
+      shape: "rectangular"
+    });
+  } catch (error) {
+    state.textContent = error.message || String(error);
+  }
+}
+window.addEventListener("load", initializeGoogleSignIn);
 $("check-control").addEventListener("click", async () => {
   const status = $("control-state");
   try {
