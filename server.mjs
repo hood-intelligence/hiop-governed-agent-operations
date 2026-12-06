@@ -39,7 +39,6 @@ app.use(helmet({
     }
   }
 }));
-app.use(express.json({ limit: "32kb", strict: true }));
 app.use((req, res, next) => {
   req.requestId = crypto.randomUUID();
   res.setHeader("X-Request-Id", req.requestId);
@@ -49,6 +48,7 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use(express.json({ limit: "32kb", strict: true }));
 app.use(express.static("public", { extensions: ["html"] }));
 
 
