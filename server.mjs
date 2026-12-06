@@ -35,7 +35,8 @@ function requireControlAccess(req, res) {
   return true;
 }
 
-app.get("/api/control/status", (_req, res) => {
+app.get("/api/control/status", (req, res) => {
+  if (!requireControlAccess(req, res)) return;
   res.json({ ok: true, ...getEmergencyStopStatus() });
 });
 
@@ -101,10 +102,11 @@ app.post("/api/grant-approval", async (req, res) => {
       policy: payload.policy
     });
 
-    const freshPermit = evaluateFreshPermit(scenarios.approval, approvalFact);
+    const freshPermit = evaluateAuthority(scenarios.approval, approvalFact);
     if (freshPermit.decision !== "PERMIT" || freshPermit.execution !== "PERMITTED") {
       throw new Error("Human approval did not produce a fresh permit.");
     }
+    assertDispatchAllowed();
 
     const permitMessageId = await publish("authority.permit.issued", {
       trace_id: payload.trace_id,
@@ -159,7 +161,7 @@ app.post("/api/grant-approval", async (req, res) => {
     };
 
     const receiptMessageId = await publish("receipt.finalized", finalReceipt, {
-      decision: "APPROVED",
+      decision: "PERMIT",
       execution: "EXECUTED"
     });
 
@@ -167,7 +169,7 @@ app.post("/api/grant-approval", async (req, res) => {
       trace_id: payload.trace_id,
       approval_trace_id: approvalTraceId,
       execution_id: executionId,
-      decision: "APPROVED",
+      decision: "PERMIT",
       execution: "EXECUTED"
     });
 
@@ -359,7 +361,12 @@ async function publish(eventType, payload, attributes = {}) {
   return messageId;
 }
 
-function evaluateAuthority(scenario) {
+function evaluateAuthority(scenario, approvalFact = null) {
+  // Human approval is a fact, not authority. It must re-enter this deterministic
+  // authority boundary, which issues a new PERMIT only after scope and expiry checks.
+  if (scenario.decision === "APPROVAL" && approvalFact) {
+    return evaluateFreshPermit(scenario, approvalFact);
+  }
   // The model never determines authority. This deterministic authority boundary
   // is deliberately separate from the Vertex planning call.
   return {
