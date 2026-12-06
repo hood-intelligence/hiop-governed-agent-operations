@@ -30,6 +30,9 @@ test("control endpoints require authentication and expose stop and crypto assess
   assert.equal(status.active, false);
   assert.equal(status.shared_store_configured, true);
   assert.equal(status.dispatch_enabled, true);
+  assert.match(status.runtime_instance_id, /^[0-9a-f-]{36}$/i);
+  assert.equal(status.cloud_run_service, null);
+  assert.equal(status.cloud_run_revision, null);
 
   const stop = await fetch(`${baseUrl}/api/control/emergency-stop`, {
     method: "POST",
