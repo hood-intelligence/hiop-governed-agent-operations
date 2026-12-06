@@ -537,8 +537,8 @@ app.post("/api/governed-action", async (req, res) => {
     res.json({
       ok: true,
       scenario: scenarioName,
-      title: scenario.title,
-      reason: scenario.reason,
+      title: authority.decision === "STOPPED" ? "Emergency stop engaged." : scenario.title,
+      reason: authority.reason,
       agent: scenario.agent,
       resource: scenario.resource,
       request: scenario.request,
@@ -561,7 +561,7 @@ app.post("/api/governed-action", async (req, res) => {
       activity: [
         { event: "agent.requested", status: "recorded" },
         { event: "vertex.gemini.response", status: "recorded" },
-        { event: "authority.evaluated", status: scenario.decision.toLowerCase(), message_id: authorityMessageId },
+        { event: "authority.evaluated", status: authority.decision.toLowerCase(), message_id: authorityMessageId },
         ...(approval ? [{ event: "approval.requested", status: "held" }] : []),
         { event: "receipt.sealed", status: "recorded", message_id: receiptMessageId }
       ]
