@@ -124,7 +124,7 @@
             <div class="section-label">BOUNDED HUMAN AUTHORITY</div>
             <h3>Execution is held. A named human grant is required.</h3>
             <p>This grant is scoped only to <strong id="approval-scope">—</strong> and expires at <span id="approval-expiry">—</span>.</p>
-            <label class="approver-field">Approver label (operator supplied)<input id="approver-label" type="text" maxlength="80" autocomplete="off" placeholder="Enter approver identifier" required /></label>
+            <p>The approver must authenticate with an allowlisted Google account before this approval can be submitted.</p>
           </div>
           <button id="grant-approval" class="approval-button">Grant Bounded Approval</button>
         </section>
@@ -214,9 +214,9 @@
             </div>
             <span class="service-chip neutral" id="control-state">STATUS NOT CHECKED</span>
           </div>
-          <p class="control-note">Control API access requires the configured operator secret. When Firestore control is enabled, the stop latch is shared across service instances and waits for active dispatch leases to drain.</p>
-          <label class="control-field">Control API secret
-            <input id="control-secret" type="password" autocomplete="off" placeholder="HIOP_CONTROL_SECRET" />
+          <p class="control-note">Control API access requires a verified, allowlisted Google ID token. When Firestore control is enabled, the stop latch is shared across service instances and waits for active dispatch leases to drain.</p>
+          <label class="control-field">Google operator ID token
+            <input id="control-secret" type="password" autocomplete="off" placeholder="Paste Google ID token" />
           </label>
           <div class="control-actions">
             <button id="check-control" class="secondary-button" type="button">Check stop status</button>
