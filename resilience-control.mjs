@@ -83,14 +83,8 @@ export function evaluateFreshPermit(scenario, approvalFact, now = Date.now()) {
   };
 }
 
-const PQC_ALGORITHMS = new Set([
-  "ML-KEM-768",
-  "ML-KEM-1024",
-  "ML-DSA-65",
-  "ML-DSA-87",
-  "SLH-DSA"
-]);
-const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|DH)(-|$)/i;
+const PQC_STANDARD = /^(ML-KEM-(512|768|1024)|ML-DSA-(44|65|87)|SLH-DSA)(-|$)/i;
+const CLASSICAL_PUBLIC_KEY = /^(RSA|ECDSA|ED25519|X25519|ECDH|ECDHE|DH)(-|$)|^TLS-.*(RSA|ECDH|ECDHE|ECDSA)/i;
 const SYMMETRIC_OR_HASH = /^(AES|CHACHA20|SHA-?2|SHA-?3|SHA-|HMAC)(-|$)/i;
 
 export function assessCryptoInventory(entries) {
@@ -110,7 +104,7 @@ export function assessCryptoInventory(entries) {
 
     let posture;
     let action;
-    if (PQC_ALGORITHMS.has(algorithm)) {
+    if (PQC_STANDARD.test(algorithm)) {
       posture = "PQC_STANDARDIZED";
       action = "Record implementation, version, validation status, and interoperability evidence.";
     } else if (CLASSICAL_PUBLIC_KEY.test(algorithm)) {
