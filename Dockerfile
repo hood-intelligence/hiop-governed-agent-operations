@@ -6,4 +6,6 @@ RUN npm install --omit=dev
 COPY . .
 ENV PORT=8080
 EXPOSE 8080
+RUN chown -R 1000:1000 /app
+USER 1000
 CMD ["npm","start"]
